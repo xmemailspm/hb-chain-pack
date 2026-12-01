@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="96px" height="96px" viewBox="0 0 96 96" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <title>button-解@2x</title>
+    <defs>
+        <circle id="path-1" cx="46" cy="46" r="46"></circle>
+        <filter x="-3.8%" y="-2.7%" width="107.6%" height="107.6%" filterUnits="objectBoundingBox" id="filter-2">
+            <feOffset dx="0" dy="1" in="SourceAlpha" result="shadowOffsetOuter1"></feOffset>
+            <feGaussianBlur stdDeviation="1" in="shadowOffsetOuter1" result="shadowBlurOuter1"></feGaussianBlur>
+            <feColorMatrix values="0 0 0 0 0   0 0 0 0 0   0 0 0 0 0  0 0 0 0.3 0" type="matrix" in="shadowBlurOuter1"></feColorMatrix>
+        </filter>
+    </defs>
+    <g id="抢红包" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+        <g id="0-待解锁" transform="translate(-140, -477)">
+            <g id="button-解" transform="translate(142, 478)">
+                <g id="bg-按钮">
+                    <use fill="black" fill-opacity="1" filter="url(#filter-2)" xlink:href="#path-1"></use>
+                    <use fill="#EBCD9A" fill-rule="evenodd" xlink:href="#path-1"></use>
+                </g>
+                <text id="解" font-family="SourceHanSerifCN-Bold, Source Han Serif CN" font-size="36" font-weight="bold" line-spacing="44" fill="#3B3B3B">
+                    <tspan x="28" y="63">解</tspan>
+                </text>
+            </g>
+        </g>
+    </g>
+</svg>

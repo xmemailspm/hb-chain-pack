@@ -1,0 +1,39 @@
+{
+	"$schema": "https://json.schemastore.org/package",
+	"name": "hb-chain-pack",
+	"private": true,
+	"version": "1.0.0",
+	"type": "module",
+	"packageManager": "pnpm@10.30.2",
+	"engines": {
+		"node": ">=20.15.0",
+		"pnpm": ">=10.30.2"
+	},
+	"scripts": {
+		"dev": "vite",
+		"build": "vue-tsc --noEmit && vite build",
+		"preview": "vite preview",
+		"lint": "eslint ./src vite.config.ts --ext .vue,.js,.ts,.jsx,.tsx",
+		"lint:fix": "pnpm lint --fix",
+		"format": "prettier --write \"src/**/*.{ts,js,json,tsx,css,vue}\" index.html vite.config.ts"
+	},
+	"dependencies": {
+		"vant": "4.10.2",
+		"vue": "^3.5.13",
+		"vue-router": "^4.5.0"
+	},
+	"devDependencies": {
+		"@types/node": "^22.13.4",
+		"@typescript-eslint/eslint-plugin": "^8.24.1",
+		"@typescript-eslint/parser": "^8.24.1",
+		"@vitejs/plugin-vue": "^5.2.1",
+		"eslint": "^8.57.1",
+		"eslint-config-prettier": "^10.0.1",
+		"eslint-plugin-vue": "^9.32.0",
+		"prettier": "^3.5.1",
+		"typescript": "^5.7.3",
+		"vite": "^6.1.1",
+		"vue-eslint-parser": "9.4.3",
+		"vue-tsc": "^2.2.2"
+	}
+}

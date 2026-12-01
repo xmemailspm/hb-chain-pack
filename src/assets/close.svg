@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="37px" height="37px" viewBox="0 0 37 37" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <title>icon-close</title>
+    <g id="抢红包" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+        <g id="2-开红包" transform="translate(-169, -652)" stroke="#D9AF68" stroke-width="2">
+            <path d="M187.5,688 C197.164983,688 205,680.164983 205,670.5 C205,660.835017 197.164983,653 187.5,653 C177.835017,653 170,660.835017 170,670.5 C170,680.164983 177.835017,688 187.5,688 Z M180.779248,664.316854 L193.942017,677.461113 M193.942017,664.316854 L180.779248,677.461113" id="icon-close"></path>
+        </g>
+    </g>
+</svg>
