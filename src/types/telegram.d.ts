@@ -5,6 +5,7 @@ interface TelegramWebApp {
   }
   platform: string
   close: () => void
+  enableVerticalSwipes?: () => void
 }
 
 interface Window {

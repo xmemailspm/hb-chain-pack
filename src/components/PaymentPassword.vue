@@ -6,61 +6,68 @@ import 'vant/es/icon/style'
 const emit = defineEmits<{
   close: []
   complete: [password: string]
-  change: []
+  invalid: []
 }>()
 
-defineProps<{ loading: boolean; error: string }>()
+const props = defineProps<{ loading: boolean }>()
 
 const password = ref('')
-const invalid = ref(false)
+const input = ref<HTMLInputElement | null>(null)
 const isPasswordVisible = ref(false)
+
+defineExpose({ focusInput: () => input.value?.focus() })
 
 watch(password, (value) => {
   const digits = value.replace(/\D/g, '').slice(0, 6)
   if (digits !== value) password.value = digits
-  if (digits.length === 6) invalid.value = false
-  emit('change')
 })
 
 function submit() {
+  if (props.loading) return
   if (password.value.length !== 6) {
-    invalid.value = true
+    emit('invalid')
     return
   }
+  input.value?.blur()
   emit('complete', password.value)
 }
+
 </script>
 
 <template>
-  <form class="password-form" role="dialog" aria-modal="true" aria-label="输入支付密码" @submit.prevent="submit">
-    <div class="password-field" :class="{ invalid }">
-      <input
-        id="payment-password"
-        v-model="password"
-        :type="isPasswordVisible ? 'text' : 'password'"
-        inputmode="numeric"
-        pattern="[0-9]*"
-        maxlength="6"
-        autocomplete="off"
-        :disabled="loading"
-        placeholder="请输入支付密码"
-        aria-label="六位支付密码"
-      />
-      <button
-        class="visibility-button"
-        type="button"
-        :aria-label="isPasswordVisible ? '隐藏密码' : '显示密码'"
-        :aria-pressed="isPasswordVisible"
-        @pointerdown.prevent
-        @click="isPasswordVisible = !isPasswordVisible"
-      >
-        <Icon :name="isPasswordVisible ? 'eye-o' : 'closed-eye'" aria-hidden="true" />
-      </button>
-    </div>
-    <p v-if="invalid || error" class="password-error" role="alert">{{ invalid ? '请输入6位支付密码' : error }}</p>
-    <div class="password-actions">
-      <button class="cancel-button" type="button" :disabled="loading" @click="emit('close')">取消</button>
-      <button class="confirm-button" type="submit" :disabled="loading">{{ loading ? '解锁中…' : '确认' }}</button>
+  <form class="password-form" role="dialog" aria-modal="true" aria-label="输入支付密码" novalidate @submit.prevent="submit">
+    <div class="password-controls">
+      <div class="password-field">
+        <input
+          id="payment-password"
+          ref="input"
+          v-model="password"
+          :type="isPasswordVisible ? 'text' : 'password'"
+          inputmode="numeric"
+          enterkeyhint="done"
+          pattern="[0-9]*"
+          maxlength="6"
+          autocomplete="off"
+          :disabled="loading"
+          placeholder="请输入支付密码"
+          aria-label="六位支付密码"
+          @keydown.enter.prevent="submit"
+        />
+        <button
+          class="visibility-button"
+          type="button"
+          :aria-label="isPasswordVisible ? '隐藏密码' : '显示密码'"
+          :aria-pressed="isPasswordVisible"
+          @pointerdown.prevent
+          @click="isPasswordVisible = !isPasswordVisible"
+        >
+          <Icon :name="isPasswordVisible ? 'eye-o' : 'closed-eye'" aria-hidden="true" />
+        </button>
+      </div>
+      <div class="password-actions">
+        <button class="cancel-button" type="button" :disabled="loading" @click="emit('close')">取消</button>
+        <button class="confirm-button" type="submit" :disabled="loading">{{ loading ? '解锁中…' : '确认' }}</button>
+      </div>
     </div>
   </form>
 </template>
@@ -70,23 +77,27 @@ function submit() {
   position: absolute;
   inset: 0;
   z-index: 3;
-  animation: controls-appear 240ms ease both;
 }
 
-.password-field {
+.password-controls {
   position: absolute;
   top: 58.3%;
   left: 8.3%;
   width: 83.4%;
-  height: 10%;
-  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.password-field {
+  position: relative;
+  width: 100%;
+  height: 48px;
   border: 1px solid transparent;
   border-radius: 12px;
   background: #fff;
   transition: border-color 150ms ease;
 }
-
-.password-field.invalid { border-color: #ffcab7; }
 
 .password-field input {
   display: block;
@@ -123,25 +134,12 @@ function submit() {
 
 .visibility-button:focus-visible { outline: 2px solid #e9aa89; outline-offset: -4px; }
 
-.password-error {
-  position: absolute;
-  top: 68.2%;
-  left: 8.3%;
-  margin: 0;
-  color: #ffe3ce;
-  font-size: 11px;
-}
-
 .password-actions {
-  position: absolute;
-  top: 71.5%;
-  left: 8.3%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  width: 83.4%;
-  height: 9.2%;
-  min-height: 40px;
+  width: 100%;
+  height: 44px;
 }
 
 .password-actions button {
@@ -159,12 +157,4 @@ function submit() {
 .password-actions button:active { filter: brightness(0.96); }
 .password-actions button:disabled { cursor: default; opacity: 0.75; }
 
-@keyframes controls-appear {
-  from { opacity: 0; transform: translateY(7px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .password-form { animation: none; }
-}
 </style>

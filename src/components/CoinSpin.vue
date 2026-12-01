@@ -29,13 +29,13 @@ const emit = defineEmits<{ complete: [] }>()
 .coin-face {
   width: 100%;
   height: 100%;
-  animation: coin-face-turn 750ms linear 2;
+  animation: coin-face-turn 600ms linear 1.75 forwards;
 }
 
 .coin-edge {
   width: 68%;
   height: 100%;
-  animation: coin-edge-turn 750ms linear 2;
+  animation: coin-edge-turn 600ms linear 1.75 forwards;
 }
 
 @keyframes coin-face-turn {

@@ -29,3 +29,11 @@ textarea,
 select {
   font: inherit;
 }
+
+.unlock-toast--error .van-toast__icon {
+  color: #f0524a;
+}
+
+.unlock-toast--success .van-toast__icon {
+  color: #39c878;
+}

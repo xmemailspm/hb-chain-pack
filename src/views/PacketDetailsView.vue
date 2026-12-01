@@ -12,7 +12,7 @@ import lilyAvatar from '@/assets/lily-avatar.png'
 type Claim = {
   name: string
   time: string
-  avatar: string
+  avatar?: string
   amount?: string
   lucky?: boolean
 }
@@ -20,6 +20,20 @@ type Claim = {
 const router = useRouter()
 const route = useRoute()
 const isClaimed = computed(() => route.query.status === 'claimed')
+const claimAmount = computed(() => {
+  const amount = route.query.amount
+  return typeof amount === 'string' && /^\d+(?:\.\d+)?$/.test(amount) ? amount : null
+})
+const isLiveClaim = computed(() => isClaimed.value && claimAmount.value !== null)
+const claimedCount = computed(() => Number(route.query.claimedCount))
+const totalCount = computed(() => Number(route.query.totalCount))
+const claimSummary = computed(() => {
+  if (!isLiveClaim.value) return '10个红包共200U，20分钟被抢光'
+  if (Number.isInteger(claimedCount.value) && Number.isInteger(totalCount.value) && totalCount.value > 0) {
+    return `已领取${claimedCount.value}/${totalCount.value}个红包`
+  }
+  return '领取成功'
+})
 
 const unclaimedClaims: Claim[] = [
   { name: 'Emily', time: '08:22', avatar: emilyAvatar },
@@ -35,7 +49,10 @@ const claimedClaims: Claim[] = [
   { name: 'Grace', time: '08:21', avatar: graceAvatar, amount: '10.26U' },
   { name: 'Anna', time: '08:20', avatar: annaAvatar, amount: '5.22U' }
 ]
-const displayedClaims = computed(() => isClaimed.value ? claimedClaims : unclaimedClaims)
+const displayedClaims = computed<Claim[]>(() => {
+  if (isLiveClaim.value) return [{ name: '我', time: '刚刚', amount: `${claimAmount.value}U` }]
+  return isClaimed.value ? claimedClaims : unclaimedClaims
+})
 
 function goBack() {
   if (window.history.state?.back) router.back()
@@ -67,18 +84,19 @@ function goBack() {
         <strong>Alice 的红包</strong>
       </div>
       <p class="greeting">恭喜发财，大吉大利</p>
-      <div v-if="isClaimed" class="my-amount" aria-label="已领取18.88U">
-        <span>18.88</span><small>U</small>
+      <div v-if="isClaimed" class="my-amount" :class="{ 'my-amount-long': claimAmount && claimAmount.length > 6 }" :aria-label="`已领取${claimAmount || '18.88'}U`">
+        <span>{{ claimAmount || '18.88' }}</span><small>U</small>
       </div>
     </section>
 
     <section class="claims-section" :class="{ 'claims-section-claimed': isClaimed }" aria-label="领取记录">
       <p class="claims-summary">
-        {{ isClaimed ? '10个红包共200U，20分钟被抢光' : '已领取2/10个，共15.48U' }}
+        {{ isClaimed ? claimSummary : '已领取2/10个，共15.48U' }}
       </p>
       <ul class="claims-list">
         <li v-for="claim in displayedClaims" :key="claim.name" class="claim-row">
-          <img :src="claim.avatar" alt="" class="claim-avatar" />
+          <img v-if="claim.avatar" :src="claim.avatar" alt="" class="claim-avatar" />
+          <span v-else class="claim-avatar claim-avatar-self" aria-hidden="true">我</span>
           <div class="claim-main">
             <span class="claim-name">{{ claim.name }}</span>
             <time class="claim-time">{{ claim.time }}</time>
@@ -162,6 +180,7 @@ function goBack() {
 .greeting { margin: 9px 0 0; color: #b4b4b4; font-size: 14px; }
 .my-amount { display: flex; align-items: baseline; justify-content: center; gap: 4px; margin-top: 17px; color: #c7a56d; line-height: 1; transform: translateX(9px); }
 .my-amount span { font-size: 56px; font-weight: 400; }
+.my-amount-long span { font-size: 36px; }
 .my-amount small { font-size: 17px; font-weight: 300; }
 
 .claims-section { margin-top: 41px; padding-bottom: 28px; }
@@ -172,6 +191,7 @@ function goBack() {
 .claims-section-claimed .claim-row { padding-top: 14px; padding-bottom: 13px; }
 .claim-row::after { position: absolute; right: 0; bottom: 0; left: 64px; height: 1px; background: #e9e9e9; content: ''; }
 .claim-avatar { flex: none; width: 39px; height: 39px; border-radius: 4px; object-fit: cover; }
+.claim-avatar-self { display: grid; place-items: center; background: #f15a4c; color: #fff; font-size: 16px; }
 .claim-main { display: flex; flex-direction: column; gap: 5px; margin-left: 10px; }
 .claim-name { font-size: 15px; line-height: 20px; }
 .claim-time { color: #b4b4b4; font-size: 14px; line-height: 16px; }

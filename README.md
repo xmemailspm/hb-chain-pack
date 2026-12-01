@@ -44,3 +44,5 @@ src/
 Telegram 启动链接的 `startapp=hbjl_records_123` 和 `startapp=hbjl_7` 分别解析为红包 ID `123` 和 `7`。页面优先读取显式 `packId`，随后依次读取 Telegram `initData` 中的 `start_param`、`initDataUnsafe.start_param` 以及页面 URL 中的 `tgWebAppStartParam` 或 `startapp`。只有真实的 `initData` 存在时才会提交解锁请求。
 
 开发和生产构建分别从 `.env.development`、`.env.production` 中读取 `VITE_GLOBAL_API_URL`，当前均为 `https://hbbootapi.fina.icu`。前端直接请求 `${VITE_GLOBAL_API_URL}/app/hbjl/unlock`，不使用 Vite 代理。修改环境变量后需要重新启动开发服务器或重新构建。跨域请求需要接口服务允许实际页面来源；当前接口对本地 `http://127.0.0.1:4323` 的预检请求返回 403。
+
+点击「开」时，页面从同一基础地址请求 `POST /app/hbjl/claim`，请求体为 `packId` 和原始 `Telegram.WebApp.initData`。请求与金币动画并行；成功后将接口返回的 `amount`、`claimedCount` 和 `totalCount` 展示在领取详情页，失败时留在红包封面并允许重试。目前目标域名对 `/app/hbjl/claim` 的空参数 POST 和本地预检请求返回 nginx 404；真实领取需要服务端部署该路径并允许页面来源。
