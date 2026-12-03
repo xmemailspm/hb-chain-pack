@@ -23,6 +23,10 @@ body {
   margin: 0;
 }
 
+:where(html, body, #app, main, .packet-overlay, .board-scroll, .van-popup) {
+  touch-action: pan-x pan-y;
+}
+
 button,
 input,
 textarea,

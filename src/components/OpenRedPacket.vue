@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import CoinSpin from './CoinSpin.vue'
+import PacketSender from './PacketSender.vue'
 
-defineProps<{ spinning: boolean }>()
+defineProps<{ spinning: boolean; showDetailsLink: boolean; senderNickname?: string | null; senderAvatarUrl?: string | null }>()
 
 const emit = defineEmits<{
   open: []
@@ -13,10 +14,7 @@ const emit = defineEmits<{
 <template>
   <div class="open-content">
     <div class="packet-copy">
-      <div class="sender">
-        <img src="@/assets/alice-avatar.png" alt="" class="avatar" />
-        <span>Alice 的红包</span>
-      </div>
+      <PacketSender :nickname="senderNickname" :avatar-url="senderAvatarUrl" />
       <p class="greeting">恭喜发财，大吉大利</p>
     </div>
 
@@ -25,7 +23,7 @@ const emit = defineEmits<{
       <img v-else src="@/assets/open.svg" alt="" />
     </button>
 
-    <button class="details-link" type="button" :disabled="spinning" @click="emit('details')">
+    <button v-if="showDetailsLink" class="details-link" type="button" :disabled="spinning" @click="emit('details')">
       查看领取详情<span aria-hidden="true" class="chevron"></span>
     </button>
   </div>
@@ -35,6 +33,7 @@ const emit = defineEmits<{
 .open-content {
   position: absolute;
   inset: 0;
+  z-index: 1;
   color: #ffe8bf;
 }
 
@@ -43,23 +42,6 @@ const emit = defineEmits<{
   top: 16%;
   width: 100%;
   text-align: center;
-}
-
-.sender {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  font-size: 17px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.avatar {
-  width: 22px;
-  height: 22px;
-  border-radius: 2px;
-  object-fit: cover;
 }
 
 .greeting {
@@ -81,7 +63,6 @@ const emit = defineEmits<{
   border: 0;
   background: transparent;
   cursor: pointer;
-  animation: seal-appear 520ms cubic-bezier(0.2, 1.3, 0.4, 1) both;
 }
 
 .open-button img {
@@ -96,7 +77,6 @@ const emit = defineEmits<{
 
 .open-button:disabled { cursor: default; }
 .open-button:disabled:active { transform: translateX(-50%); }
-.open-button.is-spinning { animation: none; }
 
 .details-link {
   position: absolute;
@@ -126,12 +106,4 @@ const emit = defineEmits<{
   transform: rotate(45deg);
 }
 
-@keyframes seal-appear {
-  from { opacity: 0; transform: translateX(-50%) scale(0.76) rotate(-12deg); }
-  to { opacity: 1; transform: translateX(-50%) scale(1) rotate(0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .open-button { animation: none; }
-}
 </style>

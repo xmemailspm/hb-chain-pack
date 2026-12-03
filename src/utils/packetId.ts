@@ -1,34 +1,69 @@
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
+import { getTelegramInitData } from './telegramInitData'
 
-function parseStartParam(value: string | null | undefined): string | undefined {
-  const match = /^hbjl_(?:records_)?(\d+)$/.exec(value?.trim() || '')
-  return match?.[1]
+type PacketRoute = Pick<RouteLocationNormalizedLoaded, 'query'>
+
+export type PacketStart = { packId: string; destination: 'records' | 'packet' }
+
+function parseStartParam(value: string | null | undefined): PacketStart | undefined {
+  const match = /^hbjl_(records_)?(\d+)$/.exec(value?.trim() || '')
+  return match ? { packId: match[2], destination: match[1] ? 'records' : 'packet' } : undefined
 }
 
 function firstString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
-export function getPacketId(route: RouteLocationNormalizedLoaded): string | undefined {
-  const directId = firstString(route.query.packId)?.trim()
-  if (directId) return directId
-
+export function getPacketStart(route: PacketRoute): PacketStart | undefined {
   const webApp = window.Telegram?.WebApp
-  const initStartParam = webApp?.initData
-    ? new URLSearchParams(webApp.initData).get('start_param')
+  const initData = getTelegramInitData()
+  const initStartParam = initData
+    ? new URLSearchParams(initData).get('start_param')
     : null
   const url = new URL(window.location.href)
+  const hashQuery = url.hash.includes('?')
+    ? url.hash.slice(url.hash.indexOf('?') + 1)
+    : url.hash.slice(1)
+  const hashParams = new URLSearchParams(hashQuery)
   const candidates = [
-    initStartParam,
-    webApp?.initDataUnsafe?.start_param,
     firstString(route.query.tgWebAppStartParam),
     firstString(route.query.startapp),
     url.searchParams.get('tgWebAppStartParam'),
-    url.searchParams.get('startapp')
+    url.searchParams.get('startapp'),
+    hashParams.get('tgWebAppStartParam'),
+    hashParams.get('startapp'),
+    initStartParam,
+    webApp?.initDataUnsafe?.start_param
   ]
 
   for (const candidate of candidates) {
-    const id = parseStartParam(candidate)
-    if (id) return id
+    const start = parseStartParam(candidate)
+    if (start) return start
+  }
+}
+
+export function getPacketId(route: PacketRoute): string | undefined {
+  const directId = firstString(route.query.packId)?.trim()
+  return directId || getPacketStart(route)?.packId
+}
+
+export function getRankGroupId(route: PacketRoute): string | undefined {
+  const directId = firstString(route.query.groupId)?.trim()
+  return directId || getRankStartGroupId(route)
+}
+
+export function getRankStartGroupId(route: PacketRoute): string | undefined {
+  const initStart = new URLSearchParams(getTelegramInitData()).get('start_param')
+  const url = new URL(window.location.href)
+  const hashQuery = url.hash.includes('?') ? url.hash.slice(url.hash.indexOf('?') + 1) : url.hash.slice(1)
+  for (const value of [
+    firstString(route.query.tgWebAppStartParam), firstString(route.query.startapp),
+    url.searchParams.get('tgWebAppStartParam'), url.searchParams.get('startapp'),
+    new URLSearchParams(hashQuery).get('tgWebAppStartParam'),
+    new URLSearchParams(hashQuery).get('startapp'),
+    initStart, window.Telegram?.WebApp?.initDataUnsafe?.start_param
+  ]) {
+    const match = /^hbjl_rank_(\d+)$/.exec(value?.trim() || '')
+    if (match) return match[1]
   }
 }

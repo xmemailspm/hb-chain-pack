@@ -19,13 +19,13 @@ function getReplyMessage(reply: ApiReply | null): string | undefined {
   return reply?.msg || reply?.message
 }
 
-export async function unlockPacket(packId: string, pwd: string, initData: string, signal?: AbortSignal) {
+export async function unlockPacket(packId: string, pwd: string, initData: string, googleCode?: string, signal?: AbortSignal) {
   let response: Response
   try {
     response = await fetch(UNLOCK_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ packId, pwd, initData }),
+      body: JSON.stringify({ packId, pwd, initData, ...(googleCode ? { googleCode } : {}) }),
       signal
     })
   } catch (error) {
@@ -47,7 +47,11 @@ export async function unlockPacket(packId: string, pwd: string, initData: string
     throw new UnlockError(getReplyMessage(reply) || `解锁失败（${response.status}），请重试`)
   }
 
-  if (reply?.success === false || (reply?.code !== undefined && ![0, 200, '0', '200', 'SUCCESS'].includes(reply.code))) {
+  if (!reply || typeof reply !== 'object' || Array.isArray(reply)) {
+    throw new UnlockError('接口返回格式异常，请稍后重试')
+  }
+
+  if (reply.success === false || ![200, '200'].includes(reply.code as number | string)) {
     throw new UnlockError(getReplyMessage(reply) || '解锁失败，请检查支付密码')
   }
 

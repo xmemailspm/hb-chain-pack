@@ -5,13 +5,14 @@ import 'vant/es/icon/style'
 
 const emit = defineEmits<{
   close: []
-  complete: [password: string]
-  invalid: []
+  complete: [password: string, googleCode?: string]
+  invalid: [message: string]
 }>()
 
-const props = defineProps<{ loading: boolean }>()
+const props = defineProps<{ loading: boolean; googleEnabled: boolean }>()
 
 const password = ref('')
+const googleCode = ref('')
 const input = ref<HTMLInputElement | null>(null)
 const isPasswordVisible = ref(false)
 
@@ -21,22 +22,30 @@ watch(password, (value) => {
   const digits = value.replace(/\D/g, '').slice(0, 6)
   if (digits !== value) password.value = digits
 })
+watch(googleCode, (value) => {
+  const digits = value.replace(/\D/g, '').slice(0, 6)
+  if (digits !== value) googleCode.value = digits
+})
 
 function submit() {
   if (props.loading) return
   if (password.value.length !== 6) {
-    emit('invalid')
+    emit('invalid', '请输入6位支付密码')
+    return
+  }
+  if (props.googleEnabled && googleCode.value.length !== 6) {
+    emit('invalid', '请输入6位谷歌验证码')
     return
   }
   input.value?.blur()
-  emit('complete', password.value)
+  emit('complete', password.value, props.googleEnabled ? googleCode.value : undefined)
 }
 
 </script>
 
 <template>
   <form class="password-form" role="dialog" aria-modal="true" aria-label="输入支付密码" novalidate @submit.prevent="submit">
-    <div class="password-controls">
+    <div class="password-controls" :class="{ 'has-google': googleEnabled }">
       <div class="password-field">
         <input
           id="payment-password"
@@ -64,9 +73,24 @@ function submit() {
           <Icon :name="isPasswordVisible ? 'eye-o' : 'closed-eye'" aria-hidden="true" />
         </button>
       </div>
+      <div v-if="googleEnabled" class="password-field google-field">
+        <input
+          v-model="googleCode"
+          type="text"
+          inputmode="numeric"
+          enterkeyhint="done"
+          pattern="[0-9]*"
+          maxlength="6"
+          autocomplete="one-time-code"
+          :disabled="loading"
+          placeholder="请输入谷歌验证码"
+          aria-label="六位谷歌验证码"
+          @keydown.enter.prevent="submit"
+        />
+      </div>
       <div class="password-actions">
         <button class="cancel-button" type="button" :disabled="loading" @click="emit('close')">取消</button>
-        <button class="confirm-button" type="submit" :disabled="loading">{{ loading ? '解锁中…' : '确认' }}</button>
+        <button class="confirm-button" type="submit" :disabled="loading">确认</button>
       </div>
     </div>
   </form>
@@ -88,6 +112,9 @@ function submit() {
   flex-direction: column;
   gap: 14px;
 }
+.password-controls.has-google { top: 48%; gap: 10px; }
+.has-google .password-field { height: 44px; }
+.google-field input { padding-right: 16px; }
 
 .password-field {
   position: relative;

@@ -1,14 +1,28 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import RedPacket from '@/components/RedPacket.vue'
+import chatBackground from '@/assets/bgcmodal.jpg'
+import packetBackground from '@/assets/hbbgc.png'
+import defaultAvatar from '@/assets/xlogo.jpg'
+import { preloadImage } from '@/utils/preloadImage'
 
-onMounted(() => window.Telegram?.WebApp?.enableVerticalSwipes?.())
+const backgroundReady = ref(false)
+
+onMounted(async () => {
+  window.Telegram?.WebApp?.enableVerticalSwipes?.()
+  await Promise.all([
+    preloadImage(packetBackground, 4000),
+    preloadImage(chatBackground, 1200),
+    preloadImage(defaultAvatar, 1200)
+  ])
+  backgroundReady.value = true
+})
 </script>
 
 <template>
   <main class="screen">
     <div class="chat-background" aria-hidden="true"></div>
-    <RedPacket />
+    <RedPacket :background-ready="backgroundReady" />
   </main>
 </template>
 
