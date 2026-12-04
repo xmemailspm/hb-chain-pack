@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import RedPacket from '@/components/RedPacket.vue'
-import chatBackground from '@/assets/bgcmodal.jpg'
+import chatBackground from '@/assets/qjlbgc.jpg'
 import packetBackground from '@/assets/hbbgc.png'
 import defaultAvatar from '@/assets/xlogo.jpg'
 import { preloadImage } from '@/utils/preloadImage'
@@ -41,7 +41,7 @@ onMounted(async () => {
 .chat-background {
   position: absolute;
   inset: 0;
-  background: url('@/assets/bgcmodal.jpg') center center / calc(100% + 24px) calc(100% + 24px) no-repeat;
+  background: url('@/assets/qjlbgc.jpg') center center / calc(100% + 24px) calc(100% + 24px) no-repeat;
 }
 
 @media (min-width: 481px) {
