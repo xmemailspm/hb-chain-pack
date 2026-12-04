@@ -286,6 +286,7 @@ function handlePasswordComplete(pwd: string, googleCode?: string) {
         await unlockPacket(packId, pwd, initData, googleCode, controller.signal)
         if (controller.signal.aborted) return
         unlockConfirmed.value = true
+        entranceAnimationEnabled.value = false
         if (detail.value) detail.value = { ...detail.value, viewStatus: 'CAN_CLAIM' }
         showPassword.value = false
         await loadDetail()
@@ -412,7 +413,7 @@ function dismissPasswordKeyboard(event: MouseEvent) {
     <div class="packet-layout" :class="{ 'packet-layout-entered': entranceStarted, 'packet-layout-static': !entranceAnimationEnabled }">
       <section class="packet" aria-label="红包">
         <div class="packet-background" aria-hidden="true"></div>
-        <Transition name="payment-background"><div v-if="showPassword" class="payment-background" aria-hidden="true"></div></Transition>
+        <Transition name="payment-background" :css="!unlockConfirmed"><div v-if="showPassword" class="payment-background" aria-hidden="true"></div></Transition>
         <div class="packet-body">
         <Transition :name="canAnimateSwitch ? 'packet-switch' : ''" mode="out-in">
           <div v-if="!canClaim || loadError" key="locked" class="locked-content">

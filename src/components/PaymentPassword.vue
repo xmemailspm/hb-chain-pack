@@ -112,7 +112,7 @@ function submit() {
   flex-direction: column;
   gap: 14px;
 }
-.password-controls.has-google { top: 48%; gap: 10px; }
+.password-controls.has-google { top: 53%; gap: 10px; }
 .has-google .password-field { height: 44px; }
 .google-field input { padding-right: 16px; }
 

@@ -6,7 +6,11 @@ type PacketRoute = Pick<RouteLocationNormalizedLoaded, 'query'>
 export type PacketStart = { packId: string; destination: 'records' | 'packet' }
 
 function parseStartParam(value: string | null | undefined): PacketStart | undefined {
-  const match = /^hbjl_(records_)?(\d+)$/.exec(value?.trim() || '')
+  const startParam = value?.trim() || ''
+  const shared = /^hbjl_f_(\d+)_\d+$/.exec(startParam)
+  if (shared) return { packId: shared[1], destination: 'packet' }
+
+  const match = /^hbjl_(records_)?(\d+)$/.exec(startParam)
   return match ? { packId: match[2], destination: match[1] ? 'records' : 'packet' } : undefined
 }
 

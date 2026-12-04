@@ -41,7 +41,7 @@ src/
 
 打开 `/#/homepack?packId=123` 时，页面从 `packId` 参数读取红包 ID，并从 `Telegram.WebApp.initData` 读取 Telegram 原始验证字符串。输入六位支付密码后，请求 `POST /app/hbjl/unlock`，请求体包含 `packId`、`pwd` 和 `initData`。接口确认成功后才展示开红包封面；缺少红包 ID 或 Telegram 验证字符串时不会发起请求。
 
-Telegram 快捷入口 `startapp=hbjl_records_123` 会进入 `/#/redpack?packId=123` 查看领取详情；`startapp=hbjl_7` 会进入 `/#/homepack?packId=7` 查看红包封面，查询到本人已领取或红包已完结时自动进入对应领取详情。旧详情路径 `/#/packet/details` 会跳转到 `/#/redpack` 并保留查询参数。首次进入时，红包启动参数决定页面与 `packId`，即使初始 URL 留有旧的 `packId`；页面请求始终使用 SDK 提供的原始 `initData`。
+Telegram 快捷入口 `startapp=hbjl_records_123` 会进入 `/#/redpack?packId=123` 查看领取详情；`startapp=hbjl_7` 会进入 `/#/homepack?packId=7` 查看红包封面。分享入口 `startapp=hbjl_f_207_5` 也会进入红包封面，并将第一个数字 `207` 作为 `packId`。查询到本人已领取或红包已完结时自动进入对应领取详情。旧详情路径 `/#/packet/details` 会跳转到 `/#/redpack` 并保留查询参数。首次进入时，红包启动参数决定页面与 `packId`，即使初始 URL 留有旧的 `packId`；页面请求始终使用 SDK 提供的原始 `initData`。
 
 开发和生产构建分别从 `.env.development`、`.env.production` 中读取 `VITE_GLOBAL_API_URL`，当前均为 `https://hbbootapi.fina.icu`。前端直接请求 `${VITE_GLOBAL_API_URL}/app/hbjl/unlock`，不使用 Vite 代理。修改环境变量后需要重新启动开发服务器或重新构建。跨域请求需要接口服务允许实际页面来源；当前接口对本地 `http://127.0.0.1:4323` 的预检请求返回 403。
 
