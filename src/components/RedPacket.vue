@@ -62,8 +62,16 @@ let entranceFrame: number | undefined
 let entranceStartFrame: number | undefined
 let entranceRun = 0
 let telegramReadyForActivation = false
-let lastActivatedPackId: string | undefined
 let hasActivated = false
+const entranceStorageKey = 'hbjl:packet-entrance-played'
+
+function entrancePlayedInSession() {
+  try { return window.sessionStorage.getItem(entranceStorageKey) === '1' } catch { return false }
+}
+
+function rememberEntrance() {
+  try { window.sessionStorage.setItem(entranceStorageKey, '1') } catch { /* Storage may be disabled. */ }
+}
 
 function clearEntranceTimers() {
   window.clearTimeout(entranceTimer)
@@ -72,7 +80,7 @@ function clearEntranceTimers() {
 }
 
 function restartEntrance() {
-  if (!entranceAnimationEnabled.value) return
+  if (!entranceAnimationEnabled.value || entranceStarted.value) return
   const run = ++entranceRun
   clearEntranceTimers()
   entranceStarted.value = false
@@ -83,12 +91,13 @@ function restartEntrance() {
     webApp?.ready?.()
     telegramReadyForActivation = true
   }
-  const delay = !inTelegram ? 100 : webApp?.isActive === false ? 1500 : 420
+  const delay = !inTelegram ? 0 : webApp?.isActive === false ? 150 : 80
   entranceTimer = window.setTimeout(() => {
     entranceStartFrame = window.requestAnimationFrame(() => {
       entranceFrame = window.requestAnimationFrame(() => {
         if (run !== entranceRun || !pageActive) return
         entranceStarted.value = true
+        rememberEntrance()
       })
     })
   }, delay)
@@ -145,8 +154,7 @@ async function loadDetail() {
     const result = await fetchPacketDetail(packId, initData, controller.signal)
     if (controller.signal.aborted) return
     if (result.senderAvatarUrl) {
-      await preloadImage(result.senderAvatarUrl, 1200)
-      if (controller.signal.aborted) return
+      void preloadImage(result.senderAvatarUrl, 1200)
     }
     detail.value = unlockConfirmed.value && result.viewStatus === 'CAN_UNLOCK'
       ? { ...result, viewStatus: 'CAN_CLAIM' }
@@ -216,22 +224,20 @@ function stopClaim() {
 onActivated(() => {
   pageActive = true
   telegramReadyForActivation = false
-  const packId = getPacketId(route)
-  const returningSamePack = hasActivated && packId === lastActivatedPackId
   const skipEntrance = window.history.state?.skipPacketEntrance === true
   if (skipEntrance) {
     const historyState = { ...window.history.state }
     delete historyState.skipPacketEntrance
     window.history.replaceState(historyState, '')
   }
-  entranceAnimationEnabled.value = !returningSamePack && !skipEntrance
+  entranceAnimationEnabled.value = !hasActivated && !skipEntrance && !entrancePlayedInSession()
   if (!entranceAnimationEnabled.value) {
-    entranceStarted.value = returningSamePack
+    entranceStarted.value = true
     window.Telegram?.WebApp?.ready?.()
     telegramReadyForActivation = true
   }
   hasActivated = true
-  lastActivatedPackId = packId
+  if (skipEntrance) rememberEntrance()
   void loadDetail()
   if (entranceAnimationEnabled.value) restartEntrance()
 })
@@ -262,7 +268,8 @@ watch(() => getPacketId(route), (next, previous) => {
   stopClaim()
   detail.value = null
   canAnimateSwitch.value = false
-  entranceAnimationEnabled.value = true
+  entranceAnimationEnabled.value = false
+  entranceStarted.value = true
   claimResult.value = null
   unlockConfirmed.value = false
   showPassword.value = false
@@ -442,7 +449,7 @@ function dismissPasswordKeyboard(event: MouseEvent) {
 .packet-layout { display:flex; flex-direction:column; align-items:center; width:100%; margin:auto 0; flex-shrink:0; visibility:hidden; }
 .packet-layout-entered { visibility:visible; }
 .packet { position:relative; width:77.33%; height:min(59.1svh,560px); min-height:350px; overflow:hidden; border-radius:12px; color:#ffe8bf; opacity:0; transform:translateZ(0) scale(.28); transform-origin:center; }
-.packet-layout-entered .packet { animation:packet-enter 800ms cubic-bezier(.18,.72,.22,1) both; }
+.packet-layout-entered .packet { animation:packet-enter 600ms cubic-bezier(.18,.72,.22,1) both; }
 .packet-layout-static .packet { animation:none; opacity:1; transform:none; }
 @keyframes packet-enter { 0% { opacity:0; transform:translateZ(0) scale(.28); } 15% { opacity:.7; } 75% { opacity:1; transform:translateZ(0) scale(1.03); } 100% { opacity:1; transform:translateZ(0) scale(1); } }
 .packet-background { position:absolute; inset:0; z-index:0; border-radius:inherit; background:url('@/assets/hbbgc.png') center / 100% 100% no-repeat; pointer-events:none; }

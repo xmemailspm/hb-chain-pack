@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showFailToast } from 'vant'
+import { Loading, showFailToast } from 'vant'
 import 'vant/es/toast/style'
+import 'vant/es/loading/style'
 import PacketSender from '@/components/PacketSender.vue'
 import { fetchPacketDetail, type PacketDetail } from '@/api/detail'
 import { fetchPacketRecords, type PacketRecord } from '@/api/records'
+import { fetchPackContext, type PackContext } from '@/api/packContext'
 import { getPacketId } from '@/utils/packetId'
 import { waitTelegramInitData } from '@/utils/telegramInitData'
 
@@ -18,6 +20,10 @@ const brokenAvatars = ref<Record<string, boolean>>({})
 const senderHint = ref<{ nickname: string | null; avatarUrl: string | null } | null>(null)
 const loading = ref(true)
 const error = ref('')
+const packContext = ref<PackContext | null>(null)
+const contextLoading = ref(true)
+const contextError = ref('')
+const detailsPage = ref<HTMLElement | null>(null)
 const claimedAmountHint = ref<string | null>(null)
 const claimReceiveNoHint = ref<string | null>(null)
 const claimOrderHint = ref<number | null>(null)
@@ -95,26 +101,20 @@ const visibleRecordAmounts = computed(() => records.value.map((record, index) =>
   return amountsRevealed.value && /^\d+(?:\.\d+)?$/.test(amount) ? amount : null
 }))
 const recipientExtremes = computed(() => {
-  const empty = { lowest: -1, highest: -1 }
+  const empty = { highest: -1 }
   if (!amountsRevealed.value || error.value || recordsError.value || records.value.length !== detail.value?.totalCount) return empty
-  let minimum: bigint | null = null
   let maximum: bigint | null = null
-  let lowest = -1
   let highest = -1
   for (const [index, recordAmount] of visibleRecordAmounts.value.entries()) {
     const match = /^(\d+)(?:\.(\d{1,8}))?$/.exec(recordAmount?.trim() || '')
     if (!match) return empty
     const amount = BigInt(match[1]) * 100000000n + BigInt((match[2] || '').padEnd(8, '0'))
-    if (minimum === null || amount < minimum) {
-      minimum = amount
-      lowest = index
-    }
     if (maximum === null || amount > maximum) {
       maximum = amount
       highest = index
     }
   }
-  return { lowest, highest }
+  return { highest }
 })
 const claimDurationMinutes = computed(() => {
   if (error.value || recordsError.value || !detail.value ||
@@ -129,9 +129,9 @@ const claimSummary = computed(() => {
   if (amountsRevealed.value) {
     return packet.amount === null
       ? `${packet.totalCount}个红包已领完`
-      : `${packet.totalCount}个红包共${packet.amount}U，${claimDurationMinutes.value === null ? '已领完' : `${claimDurationMinutes.value}分钟被抢完`}`
+      : `${packet.totalCount}个红包共${formatListAmount(packet.amount)}U，${claimDurationMinutes.value === null ? '已领完' : `${claimDurationMinutes.value}分钟被抢完`}`
   }
-  const amount = packet.amount === null ? '' : `，共${packet.amount}U`
+  const amount = packet.amount === null ? '' : `，共${formatListAmount(packet.amount)}U`
   return `已领取${packet.claimedCount}/${packet.totalCount}个红包${amount}`
 })
 
@@ -197,18 +197,30 @@ async function refresh(silent = false) {
   controller?.abort()
   const current = new AbortController()
   controller = current
-  if (!silent) loading.value = true
+  if (!silent) {
+    loading.value = true
+    packContext.value = null
+    contextLoading.value = true
+    contextError.value = ''
+    if (detailsPage.value) detailsPage.value.scrollTop = 0
+  }
   try {
     const initData = await waitTelegramInitData()
     if (current.signal.aborted) return
     readMyIdentity(initData)
     const packId = getPacketId(route)
     if (!packId) throw new Error('缺少红包 ID，请从红包入口重新进入')
-    const [detailResult, recordsResult] = await Promise.allSettled([
+    const [detailResult, recordsResult, contextResult] = await Promise.allSettled([
       fetchPacketDetail(packId, initData, current.signal),
-      fetchPacketRecords(packId, initData, current.signal)
+      fetchPacketRecords(packId, initData, current.signal),
+      silent ? Promise.resolve(null) : fetchPackContext(packId, initData, current.signal)
     ])
     if (current.signal.aborted) return
+    if (!silent) {
+      if (contextResult.status === 'fulfilled' && contextResult.value) packContext.value = contextResult.value
+      else contextError.value = contextResult.status === 'rejected' && contextResult.reason instanceof Error
+        ? contextResult.reason.message : '红包来源查询失败，请重试'
+    }
     if (detailResult.status === 'fulfilled') {
       detail.value = detailResult.value
       error.value = ''
@@ -226,12 +238,15 @@ async function refresh(silent = false) {
   } catch (cause) {
     if (current.signal.aborted) return
     error.value = cause instanceof Error ? cause.message : '查询失败，请重试'
-    if (!silent) showFailToast({ message: error.value, duration: 2500, className: 'unlock-toast--error' })
+    if (!silent) {
+      contextError.value = error.value
+      showFailToast({ message: error.value, duration: 2500, className: 'unlock-toast--error' })
+    }
   } finally {
     if (controller === current) {
-      if (!silent) loading.value = false
+      if (!silent) { loading.value = false; contextLoading.value = false }
       controller = undefined
-      if (active && pollAttempts < MAX_POLL_ATTEMPTS && shouldPollForAmounts()) {
+      if (active && packContext.value && pollAttempts < MAX_POLL_ATTEMPTS && shouldPollForAmounts()) {
         pollTimer = window.setTimeout(() => {
           pollTimer = undefined
           pollAttempts++
@@ -249,43 +264,49 @@ watch(() => getPacketId(route), (next, previous) => {
   if (route.name !== 'redpack' || next === previous) return
   detail.value = null
   records.value = []
+  packContext.value = null
+  contextLoading.value = true
+  contextError.value = ''
   brokenAvatars.value = {}
   readClaimHints()
   void refresh()
 })
+
+function formatListAmount(value: string | null) {
+  if (value === null) return ''
+  const source = value.trim()
+  if (!/^\d+(?:\.\d+)?$/.test(source)) return source
+  const amount = Number(source)
+  return Number.isFinite(amount) ? amount.toFixed(2) : source
+}
 
 function formatReceiveTime(value: string) {
   if (!value) return ''
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
   return new Intl.DateTimeFormat('zh-CN', {
-    hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai'
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Asia/Shanghai'
   }).format(date)
 }
 
 function goBack() {
-  const packId = getPacketId(route)
-  const previous = window.history.state?.back
-  if (typeof previous === 'string' && /^\/(?:homepack)?(?:\?|$)/.test(previous)) {
-    router.back()
-    return
-  }
-  router.push({ name: 'home', query: packId ? { packId } : {}, state: { skipPacketEntrance: true } })
+  if (!packContext.value || contextLoading.value) return
+  void router.push({ name: 'settings', query: { groupId: packContext.value.groupId, robotId: packContext.value.robotId } })
 }
 </script>
 
 <template>
-  <main class="details-page">
+  <main ref="detailsPage" class="details-page">
     <header class="red-header">
       <div class="header-nav">
-        <button class="back-button" type="button" aria-label="返回红包" @click="goBack"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 3 6 12l9 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+        <button class="back-button" type="button" aria-label="返回个人设置" :disabled="contextLoading || !packContext" @click="goBack"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 3 6 12l9 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
         <h1>领取详情</h1>
       </div>
     </header>
     <section class="packet-intro" aria-label="红包信息">
       <div class="sender-slot"><PacketSender v-if="sender" :key="getPacketId(route) || undefined" :nickname="sender.nickname" :avatar-url="sender.avatarUrl" variant="details" /></div>
       <p class="greeting">恭喜发财，大吉大利</p>
-      <div v-if="isClaimed" class="my-amount" :class="{ 'my-amount-long': (myAmount?.length || 0) > 6 }" :aria-label="`已领取${myAmount}U`"><span>{{ myAmount }}</span><small>U</small></div>
+      <div v-if="isClaimed" class="my-amount" :class="{ 'my-amount-long': formatListAmount(myAmount).length > 6 }" :aria-label="`已领取${formatListAmount(myAmount)}U`"><span>{{ formatListAmount(myAmount) }}</span><small>U</small></div>
     </section>
     <section class="claims-section" :class="{ 'claims-section-claimed': isClaimed }" aria-label="领取记录">
       <p class="claims-summary">{{ claimSummary }}</p>
@@ -295,9 +316,9 @@ function goBack() {
           <span v-else class="claim-avatar claim-avatar-self" aria-hidden="true">{{ claim.nickname.slice(0, 1) }}</span>
           <div class="claim-main"><span class="claim-name">{{ claim.nickname }}</span><time class="claim-time" :datetime="claim.receiveTime">{{ formatReceiveTime(claim.receiveTime) }}</time></div>
           <div v-if="visibleRecordAmounts[index] !== null" class="claim-result">
-            <span class="claim-amount">{{ visibleRecordAmounts[index] }}U</span>
+            <span class="claim-amount">{{ formatListAmount(visibleRecordAmounts[index]) }}U</span>
             <span v-if="index === recipientExtremes.highest" class="claim-badge"><img src="@/assets/hg.svg" alt="" />手气最佳</span>
-            <span v-if="index === recipientExtremes.lowest" class="claim-badge"><span class="target-icon" aria-hidden="true">🎯</span>接龙者</span>
+            <span v-if="claim.isNextSender" class="claim-badge"><span class="target-icon" aria-hidden="true">🎯</span>接龙者</span>
           </div>
           <span v-else class="claim-status">待揭晓</span>
         </li>
@@ -305,6 +326,10 @@ function goBack() {
       <p v-if="recordsError" class="empty-records">领取记录加载失败，请稍后刷新</p>
       <p v-else-if="!loading && detail && !records.length" class="empty-records">暂无领取记录</p>
     </section>
+    <div v-if="contextLoading || !packContext" class="context-overlay" role="status" aria-live="polite">
+      <template v-if="contextLoading"><Loading size="28px" color="#ef6755" /><span>正在获取红包所属群…</span></template>
+      <template v-else><p>{{ contextError || '红包来源查询失败，请重试' }}</p><button type="button" @click="refresh()">重新加载</button></template>
+    </div>
   </main>
 </template>
 
@@ -350,6 +375,10 @@ function goBack() {
   cursor: pointer;
 }
 .back-button svg { width: 20px; height: 20px; }
+.back-button:disabled { cursor: default; opacity: .5; }
+.context-overlay { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px; padding: 30px; background: #fff; color: #7e6b62; font-size: 14px; text-align: center; }
+.context-overlay p { margin: 0; line-height: 1.6; }
+.context-overlay button { min-height: 39px; padding: 0 18px; border: 0; border-radius: 9px; background: #ef6755; color: #fff; font-size: 14px; cursor: pointer; }
 
 .packet-intro { padding-top: 24px; text-align: center; }
 .sender-slot { min-height: 24px; }

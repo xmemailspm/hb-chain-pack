@@ -1,5 +1,5 @@
-import { createRouter, createWebHashHistory } from 'vue-router'
-import { getPacketStart, getRankStartGroupId } from '../utils/packetId'
+import { createRouter, createWebHashHistory, type RouteLocationNormalized } from 'vue-router'
+import { getPacketStart, getRankStartGroupId, getSettingsStart } from '../utils/packetId'
 
 const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
@@ -23,17 +23,42 @@ const router = createRouter({
       path: '/leaderboard',
       name: 'leaderboard',
       component: () => import('../views/LeaderboardView.vue')
+    },
+    {
+      path: '/history',
+      name: 'history',
+      component: () => import('../views/HistoryView.vue')
+    },
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('../views/SettingsView.vue')
     }
   ]
 })
 
 let launchHandled = false
-router.beforeEach((to) => {
+
+async function waitSettingsStart(to: RouteLocationNormalized) {
+  const startedAt = Date.now()
+  do {
+    const start = getSettingsStart(to)
+    if (start) return start
+    await new Promise(resolve => window.setTimeout(resolve, 50))
+  } while (Date.now() - startedAt < 1500)
+}
+router.beforeEach(async (to) => {
   if (launchHandled) return true
   launchHandled = true
   const explicitGroupId = typeof to.query.groupId === 'string' && to.query.groupId.trim()
-  if (to.name === 'leaderboard' && explicitGroupId) return true
+  if ((to.name === 'leaderboard' || to.name === 'history') && explicitGroupId) return true
+  if (to.name === 'settings' && typeof to.query.groupId === 'string' && typeof to.query.robotId === 'string') return true
 
+  const settingsStart = await waitSettingsStart(to)
+  if (settingsStart) {
+    if (to.name === 'settings' && to.query.groupId === settingsStart.groupId && to.query.robotId === settingsStart.robotId) return true
+    return { name: 'settings', query: settingsStart, replace: true }
+  }
   const rankGroupId = getRankStartGroupId(to)
   if (rankGroupId) {
     return { name: 'leaderboard', query: { groupId: rankGroupId }, replace: true }

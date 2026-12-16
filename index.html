@@ -19,7 +19,32 @@
         }
       })()
     </script>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script>
+      ;(function () {
+        // 资源错误不会冒泡；在外部脚本加载前通过捕获阶段监听。
+        var toast = null
+        var hideTimer = null
+        window.addEventListener('error', function (event) {
+          var target = event.target
+          var id = target && target.id
+          var scriptName = id === 'telegram-webapp-script' ? 'Telegram SDK' :
+            id === 'waf-challenge-script' ? 'WAF 验证脚本' :
+              target && target.tagName === 'SCRIPT' && target.type === 'module' ? '页面脚本' : ''
+          if (!scriptName) return
+          if (!toast) {
+            toast = document.createElement('div')
+            toast.setAttribute('role', 'alert')
+            toast.style.cssText = 'position:fixed;top:18%;left:50%;transform:translateX(-50%);z-index:2147483647;box-sizing:border-box;max-width:85vw;padding:12px 16px;border-radius:8px;background:rgba(0,0,0,.85);color:#fff;font-size:14px;line-height:1.5;text-align:center;white-space:pre-line;overflow-wrap:anywhere;'
+            document.documentElement.appendChild(toast)
+          }
+          toast.textContent += (toast.textContent ? '\n' : '') + scriptName + '加载失败，请截图反馈（' + new Date().toLocaleString() + '）'
+          clearTimeout(hideTimer)
+          hideTimer = setTimeout(function () { toast.remove(); toast = null }, 8000)
+        }, true)
+      })()
+    </script>
+    <script id="telegram-webapp-script" src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script id="waf-challenge-script" src="https://o.alicdn.com/frontend-lib/common-lib/jquery.min.js"></script>
   </head>
   <body>
     <div id="app"></div>

@@ -8,6 +8,7 @@ export type PacketRecord = {
   receiveNo: string | null
   userId: string | null
   isMine: boolean
+  isNextSender: boolean
 }
 
 type RecordsReply = {
@@ -24,6 +25,7 @@ type RecordsReply = {
     tgUserId?: string | number | null
     isMine?: boolean
     isSelf?: boolean
+    isNextSender?: boolean
   }>
 }
 
@@ -61,6 +63,7 @@ export async function fetchPacketRecords(packId: string, initData: string, signa
     receiveNo: typeof item.receiveNo === 'string' && item.receiveNo ? item.receiveNo : null,
     userId: item.userId == null && item.telegramUserId == null && item.tgUserId == null
       ? null : String(item.userId ?? item.telegramUserId ?? item.tgUserId),
-    isMine: item.isMine === true || item.isSelf === true
+    isMine: item.isMine === true || item.isSelf === true,
+    isNextSender: item.isNextSender === true
   }))
 }

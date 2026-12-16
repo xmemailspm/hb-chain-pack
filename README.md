@@ -1,6 +1,6 @@
 # 群接龙红包
 
-基于 Vue 3、TypeScript、Vue Router 和 Vite 的最小前端项目。仓库不包含业务页面、接口和第三方平台接入，可在此基础上开始新项目。
+基于 Vue 3、TypeScript、Vue Router 和 Vite 的 Telegram 群接龙红包前端，包含红包领取、排行榜、历史明细和个人设置。
 
 ## 环境
 
@@ -50,3 +50,11 @@ Telegram 快捷入口 `startapp=hbjl_records_123` 会进入 `/#/redpack?packId=1
 ## 排行榜接口
 
 排行榜机器人入口 `https://t.me/hbjlg_bot/c?startapp=hbjl_rank_2` 进入 `/#/leaderboard?groupId=2`。即使初始页面地址仍是 `/redpack`，排行榜启动参数也优先分流；进入排行榜后切换群聊写入的 `groupId` 在刷新时保留。排行榜请求 `POST /app/hbjl/rank`，发送群业务 ID 和 Telegram 原始 `initData`；群、日期或榜单切换时从第一页查询。玩家列表使用 `nextCursor` 追加分页，群选择器使用独立的 `nextGroupCursor` 加载更多群聊。
+
+## 个人设置与红包详情返回
+
+个人设置入口 `startapp=hbjl_settings_<groupId>_<robotId>` 进入 `/#/settings?groupId=...&robotId=...`。设置查询、通知偏好及自动抢包更新、官方群同步均传群业务 ID、机器人 ID 和 Telegram 原始 `initData`。通知偏好与一键停止对本人所有群生效。领取详情使用 `POST /app/hbjl/packContext` 根据红包 `packId` 和 `initData` 查询所属群和机器人，获得两个 ID 后才允许返回个人设置。
+
+## 历史明细
+
+排行榜标题右侧的「历史明细」进入 `/#/history?groupId=...`，沿用排行榜当前群和日期。五个 Tab（全部、发包明细、领包明细、发包反水、群主分成）通过 `POST /app/hbjl/history` 查询真实数据。首屏与续页均传 `groupId`、北京时间日期 `date`、原始 Telegram `initData` 及类型 `type`，续页额外传服务端返回的 `cursor`。顶部汇总使用首屏 `summary`，续页追加记录而不重新计算金额；切换标签或日期时重新查询。需要在 Telegram 小程序中打开以获取有效凭证。

@@ -28,7 +28,8 @@ const groups = ref<RankGroup[]>([])
 const groupCursor = ref<string | null>(null)
 const items = ref<RankItem[]>([])
 const cursor = ref<string | null>(null)
-const stats = ref<RankStats>({ sendCount: 0, sendAmount: '0', claimCount: 0, receivedAmount: '0' })
+const emptyStats: RankStats = { sendCount: 0, sendAmount: '0', claimCount: 0, receivedAmount: '0', rebateAmount: '0', groupCommissionAmount: '0' }
+const stats = ref<RankStats>({ ...emptyStats })
 const loading = ref(false)
 const loadingMore = ref(false)
 const loadingGroups = ref(false)
@@ -52,13 +53,39 @@ let rateLimitedUntil = 0
 let rateLimitTimer: number | undefined
 let cursorRecoveryAttempted = false
 
-function trimDecimal(value: string) {
-  return value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
+function formatAmount(value: string) {
+  const source = String(value).trim()
+  if (!source) return '0'
+
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(source)
+  if (!match) return source
+
+  const sign = match[1] === '-' ? '-' : ''
+  const digits = `${match[2]}${match[3] || ''}`
+  const exponent = Number(match[4] || 0)
+  const decimalIndex = match[2].length + exponent
+  let integerPart: string
+  let fractionPart: string
+
+  if (decimalIndex <= 0) {
+    integerPart = '0'
+    fractionPart = `${'0'.repeat(-decimalIndex)}${digits}`
+  } else if (decimalIndex >= digits.length) {
+    integerPart = `${digits}${'0'.repeat(decimalIndex - digits.length)}`
+    fractionPart = ''
+  } else {
+    integerPart = digits.slice(0, decimalIndex)
+    fractionPart = digits.slice(decimalIndex)
+  }
+
+  integerPart = integerPart.replace(/^0+(?=\d)/, '')
+  fractionPart = fractionPart.replace(/0+$/, '')
+  return `${sign}${integerPart}${fractionPart ? `.${fractionPart}` : ''}`
 }
 
 function rankValue(item: RankItem) {
   if (activeBoard.value === 'CLAIM_COUNT') return `${item.value} 次`
-  const value = trimDecimal(item.value)
+  const value = formatAmount(item.value)
   return `${value.startsWith('-') ? '' : '+'}${value} U`
 }
 
@@ -89,6 +116,7 @@ async function loadFirstPage(recoveringCursor = false) {
   controller = current
   items.value = []
   cursor.value = null
+  stats.value = { ...emptyStats }
   error.value = ''
   pageError.value = ''
   loading.value = true
@@ -242,8 +270,12 @@ function selectBoard(type: RankType) {
 
 onActivated(() => {
   const groupId = getRankGroupId(route)
-  if (groupId && groupId !== selectedGroupId.value) selectedGroupId.value = groupId
-  void loadFirstPage()
+  const groupChanged = Boolean(groupId && groupId !== selectedGroupId.value)
+  if (groupChanged) {
+    selectedGroupId.value = groupId!
+    selectedDate.value = ''
+  }
+  if (groupChanged || !loaded.value) void loadFirstPage()
 })
 onDeactivated(() => { controller?.abort(); pageController?.abort(); groupController?.abort() })
 onBeforeUnmount(() => { controller?.abort(); pageController?.abort(); groupController?.abort(); window.clearTimeout(rateLimitTimer) })
@@ -262,12 +294,15 @@ watch(() => route.query.groupId, (value, previous) => {
   <main class="leaderboard-page">
     <header class="page-header">
       <h1>排行榜</h1>
+      <RouterLink class="history-link" :to="{ name: 'history', query: { ...(selectedGroupId ? { groupId: selectedGroupId, groupName: selectedGroupName } : {}), ...(selectedDate ? { date: selectedDate } : {}) } }">历史明细<span aria-hidden="true">›</span></RouterLink>
     </header>
     <section class="stats-grid" aria-label="红包统计">
       <div class="stat"><span>发包次数</span><strong>{{ stats.sendCount }}</strong></div>
-      <div class="stat"><span>发包金额</span><strong>{{ trimDecimal(stats.sendAmount) }}U</strong></div>
+      <div class="stat"><span>发包金额</span><strong>{{ formatAmount(stats.sendAmount) }}U</strong></div>
       <div class="stat"><span>抢包次数</span><strong>{{ stats.claimCount }}</strong></div>
-      <div class="stat"><span>抢包金额</span><strong>{{ trimDecimal(stats.receivedAmount) }}U</strong></div>
+      <div class="stat"><span>抢包金额</span><strong>{{ formatAmount(stats.receivedAmount) }}U</strong></div>
+      <div class="stat"><span>发包反水</span><strong>{{ formatAmount(stats.rebateAmount) }}U</strong></div>
+      <div class="stat"><span>群主分成</span><strong>{{ formatAmount(stats.groupCommissionAmount) }}U</strong></div>
     </section>
     <div class="filters">
       <button class="filter-button" type="button" aria-label="选择群组" @click="showGroupPicker = true">
@@ -328,16 +363,24 @@ watch(() => route.query.groupId, (value, previous) => {
 
 .page-header { position: relative; display: grid; flex: none; place-items: center; height: 52px; }
 .page-header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.history-link { position: absolute; right: 0; display: inline-flex; align-items: center; gap: 3px; min-height: 36px; padding: 0 3px 0 9px; color: #fff; font-size: 13px; text-decoration: none; white-space: nowrap; }
+.history-link span { font-size: 23px; line-height: 1; }
 
 .stats-grid { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-.stat { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; height: 64px; padding: 0 16px; border-radius: 8px; background: #fb8074; }
+.stat { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0; height: 64px; padding: 0 16px; border-radius: 8px; background: #fb8074; }
 .stat span { font-size: 13px; }
-.stat strong { margin-top: 5px; font-size: 16px; font-weight: 700; }
+.stat strong { max-width: 100%; margin-top: 5px; overflow-x: auto; font-size: 16px; font-weight: 700; white-space: nowrap; scrollbar-width: none; }
+.stat strong::-webkit-scrollbar { display: none; }
 
-.filters { display: flex; flex: none; align-items: center; gap: 16px; height: 52px; }
-.filter-button { display: flex; align-items: center; gap: 10px; max-width: 48%; padding: 0; border: 0; color: #fff; background: transparent; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.filters { display: flex; flex: none; align-items: center; gap: 16px; height: 52px; min-width: 0; }
+.filter-button { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 48%; padding: 0; border: 0; color: #fff; background: transparent; font-size: 14px; white-space: nowrap; cursor: pointer; }
 .filter-caret { flex: none; width: 0; height: 0; transform: translateY(2px); border: 4px solid transparent; border-top-color: #fff; }
 .date-button { max-width: 42%; }
+@media (max-width: 360px) {
+  .filters { gap: 10px; }
+  .filter-button { gap: 6px; font-size: 13px; }
+  .stat { padding-inline: 12px; }
+}
 
 .board { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; border-radius: 16px; background: #fff; color: #202020; }
 .board-tabs { display: grid; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); height: 55px; }

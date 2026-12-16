@@ -4,6 +4,7 @@ import { getTelegramInitData } from './telegramInitData'
 type PacketRoute = Pick<RouteLocationNormalizedLoaded, 'query'>
 
 export type PacketStart = { packId: string; destination: 'records' | 'packet' }
+export type SettingsStart = { groupId: string; robotId: string }
 
 function parseStartParam(value: string | null | undefined): PacketStart | undefined {
   const startParam = value?.trim() || ''
@@ -43,6 +44,25 @@ export function getPacketStart(route: PacketRoute): PacketStart | undefined {
   for (const candidate of candidates) {
     const start = parseStartParam(candidate)
     if (start) return start
+  }
+}
+
+
+export function getSettingsStart(route: PacketRoute): SettingsStart | undefined {
+  const webApp = window.Telegram?.WebApp
+  const initData = getTelegramInitData()
+  const initStartParam = initData ? new URLSearchParams(initData).get('start_param') : null
+  const url = new URL(window.location.href)
+  const hashQuery = url.hash.includes('?') ? url.hash.slice(url.hash.indexOf('?') + 1) : url.hash.slice(1)
+  const candidates = [
+    firstString(route.query.tgWebAppStartParam), firstString(route.query.startapp),
+    url.searchParams.get('tgWebAppStartParam'), url.searchParams.get('startapp'),
+    new URLSearchParams(hashQuery).get('tgWebAppStartParam'), new URLSearchParams(hashQuery).get('startapp'),
+    initStartParam, webApp?.initDataUnsafe?.start_param
+  ]
+  for (const candidate of candidates) {
+    const match = /^hbjl_settings_(-?[1-9][0-9]{0,18})_([1-9][0-9]{0,18})$/.exec(candidate?.trim() || '')
+    if (match) return { groupId: match[1], robotId: match[2] }
   }
 }
 

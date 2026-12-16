@@ -14,6 +14,8 @@ export type RankStats = {
   sendAmount: string
   claimCount: number
   receivedAmount: string
+  rebateAmount: string
+  groupCommissionAmount: string
 }
 export type RankData = {
   group: RankGroup
@@ -92,7 +94,9 @@ export async function fetchRank(payload: RankRequest, signal?: AbortSignal): Pro
       sendCount: Number(stats.sendCount) || 0,
       sendAmount: textValue(stats.sendAmount, '0'),
       claimCount: Number(stats.claimCount) || 0,
-      receivedAmount: textValue(stats.receivedAmount, '0')
+      receivedAmount: textValue(stats.receivedAmount, '0'),
+      rebateAmount: textValue(stats.rebateAmount, '0'),
+      groupCommissionAmount: textValue(stats.groupCommissionAmount, '0')
     },
     items: data.items.map((raw: unknown) => {
       const item = (raw || {}) as Record<string, unknown>
