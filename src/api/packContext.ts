@@ -1,3 +1,5 @@
+import { apiFetch } from './transport'
+
 const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/+$/, '')
 
 export type PackContext = { groupId: string; robotId: string }
@@ -12,7 +14,7 @@ export async function fetchPackContext(packId: string, initData: string, signal?
   if (!/^[1-9]\d*$/.test(packId)) throw new Error('红包 ID 无效，请从原红包重新进入')
   let response: Response
   try {
-    response = await fetch(`${apiBaseUrl}/app/hbjl/packContext`, {
+    response = await apiFetch(`${apiBaseUrl}/app/hbjl/packContext`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ packId, initData }),

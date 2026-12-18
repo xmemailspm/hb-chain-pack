@@ -1,3 +1,5 @@
+import { apiFetch } from './transport'
+
 const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/+$/, '')
 
 export type HistoryType = 'ALL' | 'SEND' | 'CLAIM' | 'REBATE' | 'GROUP_FEE'
@@ -40,7 +42,7 @@ const amountPattern = /^-?\d+(?:\.\d+)?$/
 export async function fetchHistory(payload: HistoryRequest, signal?: AbortSignal): Promise<HistoryPage> {
   let response: Response
   try {
-    response = await fetch(`${apiBaseUrl}/app/hbjl/history`, {
+    response = await apiFetch(`${apiBaseUrl}/app/hbjl/history`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

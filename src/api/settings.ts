@@ -1,3 +1,5 @@
+import { apiFetch } from './transport'
+
 const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/+$/, '')
 
 type ApiReply<T> = { code?: number | string; msg?: string; data?: T | null }
@@ -37,7 +39,7 @@ function flag(value: unknown, fallback = 0): number {
 async function request<T>(path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, {
+    response = await apiFetch(`${apiBaseUrl}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

@@ -1,3 +1,5 @@
+import { apiFetch } from './transport'
+
 const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/+$/, '')
 const CLAIM_URL = `${apiBaseUrl}/app/hbjl/claim`
 
@@ -33,7 +35,7 @@ export class ClaimError extends Error {
 export async function claimPacket(packId: string, initData: string, signal: AbortSignal): Promise<{ message: string; data: ClaimResult }> {
   let response: Response
   try {
-    response = await fetch(CLAIM_URL, {
+    response = await apiFetch(CLAIM_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ packId, initData }),

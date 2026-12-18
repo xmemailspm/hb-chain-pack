@@ -1,3 +1,5 @@
+import { apiFetch } from './transport'
+
 const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/+$/, '')
 
 export type RankType = 'PROFIT' | 'LOSS' | 'CLAIM_COUNT'
@@ -57,7 +59,7 @@ function groupValue(value: unknown): RankGroup | null {
 export async function fetchRank(payload: RankRequest, signal?: AbortSignal): Promise<RankData> {
   let response: Response
   try {
-    response = await fetch(`${apiBaseUrl}/app/hbjl/rank`, {
+    response = await apiFetch(`${apiBaseUrl}/app/hbjl/rank`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

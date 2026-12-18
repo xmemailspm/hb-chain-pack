@@ -1,3 +1,5 @@
+import { apiFetch } from './transport'
+
 const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/+$/, '')
 const UNLOCK_URL = `${apiBaseUrl}/app/hbjl/unlock`
 
@@ -22,7 +24,7 @@ function getReplyMessage(reply: ApiReply | null): string | undefined {
 export async function unlockPacket(packId: string, pwd: string, initData: string, googleCode?: string, signal?: AbortSignal) {
   let response: Response
   try {
-    response = await fetch(UNLOCK_URL, {
+    response = await apiFetch(UNLOCK_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ packId, pwd, initData, ...(googleCode ? { googleCode } : {}) }),

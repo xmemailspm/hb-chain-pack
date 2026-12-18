@@ -1,3 +1,5 @@
+import { apiFetch } from './transport'
+
 const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/+$/, '')
 
 export type PacketRecord = {
@@ -32,7 +34,7 @@ type RecordsReply = {
 export async function fetchPacketRecords(packId: string, initData: string, signal?: AbortSignal): Promise<PacketRecord[]> {
   let response: Response
   try {
-    response = await fetch(`${apiBaseUrl}/app/hbjl/records`, {
+    response = await apiFetch(`${apiBaseUrl}/app/hbjl/records`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ packId, initData }),
