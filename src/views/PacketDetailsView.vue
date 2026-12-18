@@ -21,8 +21,8 @@ const senderHint = ref<{ nickname: string | null; avatarUrl: string | null } | n
 const loading = ref(true)
 const error = ref('')
 const packContext = ref<PackContext | null>(null)
-const contextLoading = ref(true)
-const contextError = ref('')
+const contextLoading = ref(false)
+let contextRequest: AbortController | undefined
 const detailsPage = ref<HTMLElement | null>(null)
 const claimedAmountHint = ref<string | null>(null)
 const claimReceiveNoHint = ref<string | null>(null)
@@ -199,9 +199,7 @@ async function refresh(silent = false) {
   controller = current
   if (!silent) {
     loading.value = true
-    packContext.value = null
-    contextLoading.value = true
-    contextError.value = ''
+    resetContext()
     if (detailsPage.value) detailsPage.value.scrollTop = 0
   }
   try {
@@ -210,17 +208,11 @@ async function refresh(silent = false) {
     readMyIdentity(initData)
     const packId = getPacketId(route)
     if (!packId) throw new Error('缺少红包 ID，请从红包入口重新进入')
-    const [detailResult, recordsResult, contextResult] = await Promise.allSettled([
+    const [detailResult, recordsResult] = await Promise.allSettled([
       fetchPacketDetail(packId, initData, current.signal),
-      fetchPacketRecords(packId, initData, current.signal),
-      silent ? Promise.resolve(null) : fetchPackContext(packId, initData, current.signal)
+      fetchPacketRecords(packId, initData, current.signal)
     ])
     if (current.signal.aborted) return
-    if (!silent) {
-      if (contextResult.status === 'fulfilled' && contextResult.value) packContext.value = contextResult.value
-      else contextError.value = contextResult.status === 'rejected' && contextResult.reason instanceof Error
-        ? contextResult.reason.message : '红包来源查询失败，请重试'
-    }
     if (detailResult.status === 'fulfilled') {
       detail.value = detailResult.value
       error.value = ''
@@ -239,14 +231,13 @@ async function refresh(silent = false) {
     if (current.signal.aborted) return
     error.value = cause instanceof Error ? cause.message : '查询失败，请重试'
     if (!silent) {
-      contextError.value = error.value
       showFailToast({ message: error.value, duration: 2500, className: 'unlock-toast--error' })
     }
   } finally {
     if (controller === current) {
-      if (!silent) { loading.value = false; contextLoading.value = false }
+      if (!silent) loading.value = false
       controller = undefined
-      if (active && packContext.value && pollAttempts < MAX_POLL_ATTEMPTS && shouldPollForAmounts()) {
+      if (active && detail.value && pollAttempts < MAX_POLL_ATTEMPTS && shouldPollForAmounts()) {
         pollTimer = window.setTimeout(() => {
           pollTimer = undefined
           pollAttempts++
@@ -258,15 +249,13 @@ async function refresh(silent = false) {
 }
 
 onActivated(() => { active = true; readClaimHints(); void refresh() })
-onDeactivated(() => { active = false; stopPolling(); controller?.abort() })
-onBeforeUnmount(() => { active = false; stopPolling(); controller?.abort() })
+onDeactivated(() => { active = false; stopPolling(); resetContext(); controller?.abort() })
+onBeforeUnmount(() => { active = false; stopPolling(); resetContext(); controller?.abort() })
 watch(() => getPacketId(route), (next, previous) => {
   if (route.name !== 'redpack' || next === previous) return
   detail.value = null
   records.value = []
-  packContext.value = null
-  contextLoading.value = true
-  contextError.value = ''
+  resetContext()
   brokenAvatars.value = {}
   readClaimHints()
   void refresh()
@@ -289,9 +278,43 @@ function formatReceiveTime(value: string) {
   }).format(date)
 }
 
-function goBack() {
-  if (!packContext.value || contextLoading.value) return
-  void router.push({ name: 'settings', query: { groupId: packContext.value.groupId, robotId: packContext.value.robotId } })
+// 本人发包、到账由详情接口确认；其他人需先验证原群身份才展示领取人列表。
+const canReadRecords = computed(() => detail.value?.isSender || detail.value?.myAmount != null || !!packContext.value)
+
+function resetContext() {
+  contextRequest?.abort()
+  contextRequest = undefined
+  contextLoading.value = false
+  packContext.value = null
+}
+
+// 仅在进入群设置或主动查看受限记录时查询来源，失败不遮挡已加载的红包。
+async function openContext(settings: boolean) {
+  const id = getPacketId(route)
+  if (!id || contextLoading.value) return
+  const current = new AbortController()
+  contextRequest = current
+  contextLoading.value = true
+  try {
+    if (!packContext.value) {
+      const initData = await waitTelegramInitData()
+      if (current.signal.aborted) return
+      const result = await fetchPackContext(id, initData, current.signal)
+      if (current.signal.aborted || getPacketId(route) !== id) return
+      packContext.value = result
+    }
+    if (settings) {
+      const { groupId, robotId } = packContext.value
+      await router.push({ name: 'settings', query: { groupId, robotId } })
+    }
+  } catch (cause) {
+    if (!current.signal.aborted) showFailToast(cause instanceof Error ? cause.message : '红包来源查询失败，请重试')
+  } finally {
+    if (contextRequest === current) {
+      contextRequest = undefined
+      contextLoading.value = false
+    }
+  }
 }
 </script>
 
@@ -299,7 +322,7 @@ function goBack() {
   <main ref="detailsPage" class="details-page">
     <header class="red-header">
       <div class="header-nav">
-        <button class="back-button" type="button" aria-label="返回个人设置" :disabled="contextLoading || !packContext" @click="goBack"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 3 6 12l9 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+        <button class="back-button" type="button" aria-label="返回个人设置" :disabled="contextLoading" @click="openContext(true)"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 3 6 12l9 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
         <h1>领取详情</h1>
       </div>
     </header>
@@ -310,7 +333,8 @@ function goBack() {
     </section>
     <section class="claims-section" :class="{ 'claims-section-claimed': isClaimed }" aria-label="领取记录">
       <p class="claims-summary">{{ claimSummary }}</p>
-      <ul v-if="records.length" class="claims-list">
+      <button v-if="detail && records.length && !canReadRecords" class="records-button" type="button" :disabled="contextLoading" @click="openContext(false)">{{ contextLoading ? '正在验证…' : '查看领取记录' }}</button>
+      <ul v-else-if="detail && records.length && canReadRecords" class="claims-list">
         <li v-for="(claim, index) in records" :key="`${claim.nickname}-${claim.receiveTime}-${index}`" class="claim-row">
           <img v-if="claim.avatarUrl && !brokenAvatars[claim.avatarUrl]" :src="claim.avatarUrl" alt="" class="claim-avatar" @error="brokenAvatars[claim.avatarUrl!] = true" />
           <span v-else class="claim-avatar claim-avatar-self" aria-hidden="true">{{ claim.nickname.slice(0, 1) }}</span>
@@ -326,9 +350,9 @@ function goBack() {
       <p v-if="recordsError" class="empty-records">领取记录加载失败，请稍后刷新</p>
       <p v-else-if="!loading && detail && !records.length" class="empty-records">暂无领取记录</p>
     </section>
-    <div v-if="contextLoading || !packContext" class="context-overlay" role="status" aria-live="polite">
-      <template v-if="contextLoading"><Loading size="28px" color="#ef6755" /><span>正在获取红包所属群…</span></template>
-      <template v-else><p>{{ contextError || '红包来源查询失败，请重试' }}</p><button type="button" @click="refresh()">重新加载</button></template>
+    <div v-if="!detail && (loading || error)" class="context-overlay" role="status" aria-live="polite">
+      <template v-if="loading"><Loading size="28px" color="#ef6755" /><span>正在加载红包…</span></template>
+      <template v-else><p>{{ error }}</p><button type="button" @click="refresh()">重新加载</button></template>
     </div>
   </main>
 </template>
@@ -378,7 +402,7 @@ function goBack() {
 .back-button:disabled { cursor: default; opacity: .5; }
 .context-overlay { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px; padding: 30px; background: #fff; color: #7e6b62; font-size: 14px; text-align: center; }
 .context-overlay p { margin: 0; line-height: 1.6; }
-.context-overlay button { min-height: 39px; padding: 0 18px; border: 0; border-radius: 9px; background: #ef6755; color: #fff; font-size: 14px; cursor: pointer; }
+.records-button, .context-overlay button { min-height: 39px; padding: 0 18px; border: 0; border-radius: 9px; background: #ef6755; color: #fff; font-size: 14px; cursor: pointer; }
 
 .packet-intro { padding-top: 24px; text-align: center; }
 .sender-slot { min-height: 24px; }
