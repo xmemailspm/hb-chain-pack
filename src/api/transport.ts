@@ -1,3 +1,5 @@
+import { serverTime } from './serverTime'
+
 // 只缓存接龙公钥，每次请求独立生成 AES 密钥，绝不在失败后重发明文。
 let publicKey: Promise<CryptoKey> | undefined
 const utf8 = new TextEncoder()
@@ -19,7 +21,7 @@ export async function apiFetch(url: string, options: RequestInit): Promise<Respo
   const wrapped = base64(await subtle.encrypt('RSA-OAEP', await publicKey, raw))
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const id = Array.from(iv, n => n.toString(16).padStart(2, '0')).join('')
-  const ts = Date.now()
+  const ts = await serverTime()
   const aad = ['POST', target.pathname, ts, id].join('\n')
   const data = base64(await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8.encode(aad) },
     aes, utf8.encode(options.body)))
