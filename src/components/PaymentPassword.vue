@@ -18,10 +18,6 @@ const isPasswordVisible = ref(false)
 
 defineExpose({ focusInput: () => input.value?.focus() })
 
-watch(password, (value) => {
-  const digits = value.replace(/\D/g, '').slice(0, 6)
-  if (digits !== value) password.value = digits
-})
 watch(googleCode, (value) => {
   const digits = value.replace(/\D/g, '').slice(0, 6)
   if (digits !== value) googleCode.value = digits
@@ -29,8 +25,8 @@ watch(googleCode, (value) => {
 
 function submit() {
   if (props.loading) return
-  if (password.value.length !== 6) {
-    emit('invalid', '请输入6位支付密码')
+  if (password.value.length < 4 || password.value.length > 20) {
+    emit('invalid', '请输入4至20位支付密码')
     return
   }
   if (props.googleEnabled && googleCode.value.length !== 6) {
@@ -52,15 +48,17 @@ function submit() {
           ref="input"
           v-model="password"
           :type="isPasswordVisible ? 'text' : 'password'"
-          inputmode="numeric"
+          inputmode="text"
           enterkeyhint="done"
-          pattern="[0-9]*"
-          maxlength="6"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
+          minlength="4"
+          maxlength="20"
           autocomplete="off"
           :disabled="loading"
           placeholder="请输入支付密码"
-          aria-label="六位支付密码"
-          @keydown.enter.prevent="submit"
+          aria-label="支付密码，4至20位"
         />
         <button
           class="visibility-button"

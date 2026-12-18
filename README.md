@@ -39,7 +39,7 @@ src/
 
 ## 红包解锁接口
 
-打开 `/#/homepack?packId=123` 时，页面从 `packId` 参数读取红包 ID，并从 `Telegram.WebApp.initData` 读取 Telegram 原始验证字符串。输入六位支付密码后，请求 `POST /app/hbjl/unlock`，请求体包含 `packId`、`pwd` 和 `initData`。接口确认成功后才展示开红包封面；缺少红包 ID 或 Telegram 验证字符串时不会发起请求。
+打开 `/#/homepack?packId=123` 时，页面从 `packId` 参数读取红包 ID，并从 `Telegram.WebApp.initData` 读取 Telegram 原始验证字符串。输入 4 至 20 位支付密码后，请求 `POST /app/hbjl/unlock`，请求体包含 `packId`、`pwd` 和 `initData`。接口确认成功后才展示开红包封面；缺少红包 ID 或 Telegram 验证字符串时不会发起请求。
 
 Telegram 快捷入口 `startapp=hbjl_records_123` 会进入 `/#/redpack?packId=123` 查看领取详情；`startapp=hbjl_7` 会进入 `/#/homepack?packId=7` 查看红包封面。分享入口 `startapp=hbjl_f_207_5` 也会进入红包封面，并将第一个数字 `207` 作为 `packId`。查询到本人已领取或红包已完结时自动进入对应领取详情。旧详情路径 `/#/packet/details` 会跳转到 `/#/redpack` 并保留查询参数。首次进入时，红包启动参数决定页面与 `packId`，即使初始 URL 留有旧的 `packId`；页面请求始终使用 SDK 提供的原始 `initData`。
 
