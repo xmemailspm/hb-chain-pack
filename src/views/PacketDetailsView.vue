@@ -63,20 +63,23 @@ const recipientExtremes = computed(() => {
   }
   return { highest }
 })
-const claimDurationMinutes = computed(() => {
+const claimDurationText = computed(() => {
   if (error.value || recordsError.value || !detail.value ||
     records.value.length !== detail.value.totalCount || records.value.length === 0) return null
   const times = records.value.map(record => Date.parse(record.receiveTime))
   if (times.some(time => !Number.isFinite(time))) return null
-  return Math.max(1, Math.ceil((Math.max(...times) - Math.min(...times)) / 60000))
+  const seconds = Math.floor((Math.max(...times) - Math.min(...times)) / 1000)
+  if (seconds === 0) return '不足1秒'
+  if (seconds < 60) return `${seconds}秒`
+  return `${Math.floor(seconds / 60)}分${seconds % 60}秒`
 })
 const claimSummary = computed(() => {
   const packet = detail.value
   if (!packet) return ''
   if (amountsRevealed.value) {
-    return packet.amount === null
-      ? `${packet.totalCount}个红包已领完`
-      : `${packet.totalCount}个红包共${formatListAmount(packet.amount)}U，${claimDurationMinutes.value === null ? '已领完' : `${claimDurationMinutes.value}分钟被抢完`}`
+    if (packet.amount === null) return `${packet.totalCount}个红包已领完`
+    const status = claimDurationText.value ? `${claimDurationText.value}被抢完` : '已领完'
+    return `${packet.totalCount}个红包共${formatListAmount(packet.amount)}U，${status}`
   }
   const amount = packet.amount === null ? '' : `，共${formatListAmount(packet.amount)}U`
   return `已领取${packet.claimedCount}/${packet.totalCount}个红包${amount}`

@@ -18,6 +18,10 @@ pnpm dev
 
 ## 检查与构建
 
+`npm run build:test` 使用 `.env.development` 的接口配置，将测试包输出到 `dist-test/`。测试环境支持 `VITE_API_ENCRYPT=false`。
+
+`npm run build` 使用 `.env.production`，将生产包输出到 `dist/`。生产构建要求 `VITE_API_ENCRYPT=true`，并且构建环境需提供有效的 `VITE_API_PUBLIC_KEY`。
+
 ```bash
 pnpm lint
 pnpm build
