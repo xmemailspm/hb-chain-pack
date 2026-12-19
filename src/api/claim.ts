@@ -14,12 +14,12 @@ type ClaimReply = {
     claimedCount?: number
     totalCount?: number
     status?: string
-    amount?: number | string
+    amount?: number | string | null
   }
 }
 
 export type ClaimResult = {
-  amount: string
+  amount: string | null
   claimedCount?: number
   totalCount?: number
   receiveNo?: string
@@ -64,7 +64,8 @@ export async function claimPacket(packId: string, initData: string, signal: Abor
   }
 
   const amount = reply.data?.amount
-  const validAmount = (typeof amount === 'number' || typeof amount === 'string') &&
+  // 未开奖时金额为空，仍须核对领取状态、红包编号和非空金额格式。
+  const validAmount = amount == null || (typeof amount === 'number' || typeof amount === 'string') &&
     String(amount).trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0
   const matchingPacket = reply.data?.packId === undefined || String(reply.data.packId) === packId
   if (reply.data?.status !== 'CLAIMED' || !validAmount || !matchingPacket) {
@@ -74,7 +75,7 @@ export async function claimPacket(packId: string, initData: string, signal: Abor
   return {
     message: reply.msg || '领取成功',
     data: {
-      amount: String(amount),
+      amount: amount == null ? null : String(amount),
       claimedCount: reply.data.claimedCount,
       totalCount: reply.data.totalCount,
       receiveNo: reply.data.receiveNo

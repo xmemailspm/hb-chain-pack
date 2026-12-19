@@ -168,7 +168,7 @@ async function loadDetail() {
     if (result.viewStatus !== 'CAN_UNLOCK') showPassword.value = false
     const start = getPacketStart(route)
     if (start?.destination === 'packet' && start.packId === packId && !handledShortcutPacks.has(packId) &&
-      (result.viewStatus === 'CLAIMED' || result.viewStatus === 'FINISHED' || result.myAmount !== null)) {
+      (result.viewStatus === 'CLAIMED' || result.viewStatus === 'FINISHED' || result.claimed)) {
       openDetails(true)
       return
     }
@@ -309,14 +309,9 @@ function handlePasswordComplete(pwd: string, googleCode?: string) {
 function openDetails(replace = false) {
   const packId = getPacketId(route)
   if (packId) handledShortcutPacks.add(packId)
-  const lastClaim = claimResult.value && claimResult.value.totalCount &&
-    claimResult.value.claimedCount === claimResult.value.totalCount
-  const claimedAmount = claimResult.value?.amount ?? detail.value?.myAmount
   const state: Record<string, string> = {}
-  if (lastClaim && packId) state.justClaimedFinalPackId = packId
-  if (packId && claimedAmount !== null && claimedAmount !== undefined) {
+  if (packId && (claimResult.value || detail.value?.claimed)) {
     state.claimedPackId = packId
-    state.claimedAmount = claimedAmount
     if (claimResult.value?.claimedCount) state.claimedCount = String(claimResult.value.claimedCount)
   }
   if (packId && detail.value?.packId === packId) {
@@ -366,7 +361,7 @@ function settleClaim() {
     claimLoadingToast?.close()
     claimLoadingToast = undefined
     isClaiming.value = false
-    if (detail.value) detail.value = { ...detail.value, viewStatus: 'CLAIMED', myAmount: claimResult.value.amount }
+    if (detail.value) detail.value = { ...detail.value, viewStatus: 'CLAIMED', claimed: true, myAmount: null }
     openDetails()
   } else if (claimError.value) {
     claimLoadingToast?.close()

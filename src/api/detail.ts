@@ -31,6 +31,8 @@ export type PacketDetail = {
   startTime: string | null
   deadline: string | null
   serverTime: string | null
+  // 已领取不等于已开奖。
+  claimed: boolean
   myAmount: string | null
   records: PacketClaimRecord[]
 }
@@ -90,7 +92,8 @@ export async function fetchPacketDetail(packId: string, initData: string, signal
     startTime: data.startTime || null,
     deadline: data.deadline || null,
     serverTime: data.serverTime || null,
-    myAmount: data.myAmount == null ? null : String(data.myAmount),
+    claimed: data.claimed === true || data.viewStatus === 'CLAIMED' || data.myAmount != null,
+    myAmount: data.viewStatus !== 'FINISHED' || data.myAmount == null ? null : String(data.myAmount),
     records: Array.isArray(data.records) ? data.records : []
   }
 }

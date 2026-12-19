@@ -24,7 +24,7 @@ const packContext = ref<PackContext | null>(null)
 const contextLoading = ref(true)
 const contextError = ref('')
 const detailsPage = ref<HTMLElement | null>(null)
-const claimedAmountHint = ref<string | null>(null)
+const justClaimed = ref(false)
 const claimReceiveNoHint = ref<string | null>(null)
 const claimOrderHint = ref<number | null>(null)
 const myUserId = ref<string | null>(null)
@@ -36,8 +36,8 @@ let pollAttempts = 0
 let active = false
 const POLL_INTERVAL_MS = 1500
 const MAX_POLL_ATTEMPTS = 20
-const myAmount = computed(() => detail.value?.myAmount ?? claimedAmountHint.value)
-const isClaimed = computed(() => myAmount.value !== null)
+const myAmount = computed(() => detail.value?.myAmount ?? null)
+const isClaimed = computed(() => detail.value?.claimed || (justClaimed.value && detail.value?.viewStatus !== 'EXPIRED'))
 const sender = computed(() => {
   const packId = getPacketId(route)
   const packet = detail.value
@@ -45,14 +45,8 @@ const sender = computed(() => {
     ? { nickname: packet.senderNickname, avatarUrl: packet.senderAvatarUrl }
     : senderHint.value
 })
-const amountsRevealed = computed(() => {
-  const packet = detail.value
-  if (!packet || packet.totalCount < 1) return false
-  const packId = getPacketId(route)
-  const justClaimedLast = packId && window.history.state?.justClaimedFinalPackId === packId &&
-    records.value.length >= packet.totalCount
-  return packet.claimedCount >= packet.totalCount || Boolean(justClaimedLast)
-})
+// 领满后仍可能在排队开奖，不能按领取数量或路由缓存揭晓金额。
+const amountsRevealed = computed(() => detail.value?.viewStatus === 'FINISHED')
 function uniqueRecordIndex(matches: (record: PacketRecord) => boolean) {
   let found = -1
   for (const [index, record] of records.value.entries()) {
@@ -137,13 +131,8 @@ const claimSummary = computed(() => {
 
 function shouldPollForAmounts() {
   const packet = detail.value
-  if (packet?.viewStatus === 'CLAIMED' && myAmount.value === null) return true
-  if (myAmount.value !== null && myRecordIndex.value === -1) return true
-  const packId = getPacketId(route)
-  const finalClaimHint = Boolean(packId && window.history.state?.justClaimedFinalPackId === packId)
-  const fullPacket = Boolean(packet && packet.totalCount > 0 && packet.claimedCount >= packet.totalCount)
-  if (!finalClaimHint && !fullPacket) return false
-  if (!packet) return true
+  if (!packet || packet.viewStatus === 'EXPIRED') return false
+  if (!amountsRevealed.value) return ['CLAIMED', 'CAN_CLAIM', 'WAITING_DRAW', 'PROCESSING'].includes(packet.viewStatus)
   return records.value.length < packet.totalCount || visibleRecordAmounts.value.some(amount => amount === null)
 }
 
@@ -151,7 +140,7 @@ function readClaimHints() {
   const packId = getPacketId(route)
   const state = window.history.state
   const matchingClaim = Boolean(packId && state?.claimedPackId === packId)
-  claimedAmountHint.value = matchingClaim && typeof state.claimedAmount === 'string' ? state.claimedAmount : null
+  justClaimed.value = matchingClaim
   claimReceiveNoHint.value = matchingClaim && typeof state.claimReceiveNo === 'string' ? state.claimReceiveNo : null
   const claimedCount = Number(state?.claimedCount)
   claimOrderHint.value = matchingClaim && Number.isSafeInteger(claimedCount) && claimedCount > 0 ? claimedCount : null
@@ -246,12 +235,14 @@ async function refresh(silent = false) {
     if (controller === current) {
       if (!silent) { loading.value = false; contextLoading.value = false }
       controller = undefined
-      if (active && packContext.value && pollAttempts < MAX_POLL_ATTEMPTS && shouldPollForAmounts()) {
+      // 领取阶段低频刷新，领满后短间隔等待结算；离开页面或到期停止。
+      const waiting = !error.value && !recordsError.value && detail.value && !amountsRevealed.value && detail.value.viewStatus !== 'EXPIRED'
+      if (active && packContext.value && (waiting || pollAttempts < MAX_POLL_ATTEMPTS) && shouldPollForAmounts()) {
         pollTimer = window.setTimeout(() => {
           pollTimer = undefined
-          pollAttempts++
+          pollAttempts = waiting ? 0 : pollAttempts + 1
           void refresh(true)
-        }, POLL_INTERVAL_MS)
+        }, waiting && detail.value?.viewStatus !== 'WAITING_DRAW' ? 5000 : POLL_INTERVAL_MS)
       }
     }
   }
@@ -306,7 +297,8 @@ function goBack() {
     <section class="packet-intro" aria-label="红包信息">
       <div class="sender-slot"><PacketSender v-if="sender" :key="getPacketId(route) || undefined" :nickname="sender.nickname" :avatar-url="sender.avatarUrl" variant="details" /></div>
       <p class="greeting">恭喜发财，大吉大利</p>
-      <div v-if="isClaimed" class="my-amount" :class="{ 'my-amount-long': formatListAmount(myAmount).length > 6 }" :aria-label="`已领取${formatListAmount(myAmount)}U`"><span>{{ formatListAmount(myAmount) }}</span><small>U</small></div>
+      <div v-if="isClaimed && myAmount === null" class="my-amount my-amount-long"><span>待揭晓</span></div>
+      <div v-else-if="isClaimed" class="my-amount" :class="{ 'my-amount-long': formatListAmount(myAmount).length > 6 }" :aria-label="`已领取${formatListAmount(myAmount)}U`"><span>{{ formatListAmount(myAmount) }}</span><small>U</small></div>
     </section>
     <section class="claims-section" :class="{ 'claims-section-claimed': isClaimed }" aria-label="领取记录">
       <p class="claims-summary">{{ claimSummary }}</p>
