@@ -93,7 +93,7 @@ export async function fetchPacketDetail(packId: string, initData: string, signal
     deadline: data.deadline || null,
     serverTime: data.serverTime || null,
     claimed: data.claimed === true || data.viewStatus === 'CLAIMED' || data.myAmount != null,
-    myAmount: data.viewStatus !== 'FINISHED' || data.myAmount == null ? null : String(data.myAmount),
+    myAmount: data.viewStatus === 'EXPIRED' || data.myAmount == null ? null : String(data.myAmount),
     records: Array.isArray(data.records) ? data.records : []
   }
 }

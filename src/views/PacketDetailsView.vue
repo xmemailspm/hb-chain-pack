@@ -25,11 +25,6 @@ const contextLoading = ref(true)
 const contextError = ref('')
 const detailsPage = ref<HTMLElement | null>(null)
 const justClaimed = ref(false)
-const claimReceiveNoHint = ref<string | null>(null)
-const claimOrderHint = ref<number | null>(null)
-const myUserId = ref<string | null>(null)
-const myAvatarUrl = ref<string | null>(null)
-const myNames = ref<string[]>([])
 let controller: AbortController | undefined
 let pollTimer: number | undefined
 let pollAttempts = 0
@@ -47,52 +42,10 @@ const sender = computed(() => {
 })
 // 领满后仍可能在排队开奖，不能按领取数量或路由缓存揭晓金额。
 const amountsRevealed = computed(() => detail.value?.viewStatus === 'FINISHED')
-function uniqueRecordIndex(matches: (record: PacketRecord) => boolean) {
-  let found = -1
-  for (const [index, record] of records.value.entries()) {
-    if (!matches(record)) continue
-    if (found !== -1) return -1
-    found = index
-  }
-  return found
-}
-const myRecordIndex = computed(() => {
-  if (myAmount.value === null) return -1
-  const explicit = uniqueRecordIndex(record => record.isMine)
-  if (explicit !== -1) return explicit
-  if (claimReceiveNoHint.value) {
-    const byReceiveNo = uniqueRecordIndex(record => record.receiveNo === claimReceiveNoHint.value)
-    if (byReceiveNo !== -1) return byReceiveNo
-  }
-  if (myUserId.value) {
-    const byUserId = uniqueRecordIndex(record => record.userId === myUserId.value)
-    if (byUserId !== -1) return byUserId
-  }
-  const claimOrder = claimOrderHint.value
-  if (claimOrder && records.value.length >= claimOrder) {
-    const ordered = records.value.map((record, index) => ({ index, time: Date.parse(record.receiveTime) }))
-    if (ordered.every(record => Number.isFinite(record.time))) {
-      ordered.sort((a, b) => a.time - b.time)
-      const target = ordered[claimOrder - 1]
-      if (target && ordered[claimOrder - 2]?.time !== target.time && ordered[claimOrder]?.time !== target.time) {
-        return target.index
-      }
-    }
-  }
-  if (myAvatarUrl.value) {
-    const byAvatar = uniqueRecordIndex(record => record.avatarUrl === myAvatarUrl.value)
-    if (byAvatar !== -1) return byAvatar
-  }
-  if (myNames.value.length) {
-    const byName = uniqueRecordIndex(record => myNames.value.includes(record.nickname.trim().toLowerCase()))
-    if (byName !== -1) return byName
-  }
-  return detail.value?.claimedCount === 1 && records.value.length === 1 ? 0 : -1
-})
-const visibleRecordAmounts = computed(() => records.value.map((record, index) => {
-  if (index === myRecordIndex.value) return myAmount.value
+// 仅展示服务端授权的记录，不用昵称或顺序推测领取人。
+const visibleRecordAmounts = computed(() => records.value.map(record => {
   const amount = record.amount.trim()
-  return amountsRevealed.value && /^\d+(?:\.\d+)?$/.test(amount) ? amount : null
+  return (amountsRevealed.value || (myAmount.value !== null && amount === myAmount.value)) && /^\d+(?:\.\d+)?$/.test(amount) ? amount : null
 }))
 const recipientExtremes = computed(() => {
   const empty = { highest: -1 }
@@ -141,9 +94,6 @@ function readClaimHints() {
   const state = window.history.state
   const matchingClaim = Boolean(packId && state?.claimedPackId === packId)
   justClaimed.value = matchingClaim
-  claimReceiveNoHint.value = matchingClaim && typeof state.claimReceiveNo === 'string' ? state.claimReceiveNo : null
-  const claimedCount = Number(state?.claimedCount)
-  claimOrderHint.value = matchingClaim && Number.isSafeInteger(claimedCount) && claimedCount > 0 ? claimedCount : null
   const matchingSender = Boolean(packId && state?.senderPackId === packId)
   senderHint.value = matchingSender
     ? {
@@ -154,24 +104,6 @@ function readClaimHints() {
 }
 
 readClaimHints()
-
-function readMyIdentity(initData: string) {
-  try {
-    const rawUser = new URLSearchParams(initData).get('user')
-    const user = rawUser ? JSON.parse(rawUser) as Record<string, unknown> : null
-    myUserId.value = user?.id == null ? null : String(user.id)
-    myAvatarUrl.value = typeof user?.photo_url === 'string' && user.photo_url.trim() ? user.photo_url.trim() : null
-    const first = typeof user?.first_name === 'string' ? user.first_name.trim() : ''
-    const last = typeof user?.last_name === 'string' ? user.last_name.trim() : ''
-    const username = typeof user?.username === 'string' ? user.username.trim() : ''
-    myNames.value = [first, [first, last].filter(Boolean).join(' '), username, username && `@${username}`]
-      .filter(Boolean).map(name => name.toLowerCase())
-  } catch {
-    myUserId.value = null
-    myAvatarUrl.value = null
-    myNames.value = []
-  }
-}
 
 function stopPolling() {
   window.clearTimeout(pollTimer)
@@ -196,7 +128,6 @@ async function refresh(silent = false) {
   try {
     const initData = await waitTelegramInitData()
     if (current.signal.aborted) return
-    readMyIdentity(initData)
     const packId = getPacketId(route)
     if (!packId) throw new Error('缺少红包 ID，请从红包入口重新进入')
     const [detailResult, recordsResult, contextResult] = await Promise.allSettled([
