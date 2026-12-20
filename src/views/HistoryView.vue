@@ -14,13 +14,13 @@ const tabs: { id: HistoryType; title: string; countLabel: string; amountLabel: s
   { id: 'ALL', title: '全部', countLabel: '明细笔数', amountLabel: '金额合计' },
   { id: 'SEND', title: '发包明细', countLabel: '发包笔数', amountLabel: '发包总额' },
   { id: 'CLAIM', title: '领包明细', countLabel: '领包笔数', amountLabel: '领包总额' },
-  { id: 'REBATE', title: '发包反水', countLabel: '反水笔数', amountLabel: '反水总额' },
+  { id: 'REBATE', title: '首包反水', countLabel: '反水笔数', amountLabel: '反水总额' },
   { id: 'GROUP_FEE', title: '群主分成', countLabel: '分成笔数', amountLabel: '分成总额' }
 ]
 const detailTypes: Record<HistoryItemType, { title: string; icon: string }> = {
   SEND: { title: '发起接龙红包', icon: '发' },
   CLAIM: { title: '领取接龙红包', icon: '领' },
-  REBATE: { title: '发包反水到账', icon: '返' },
+  REBATE: { title: '首包反水到账', icon: '返' },
   GROUP_FEE: { title: '群主分成到账', icon: '分' }
 }
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())

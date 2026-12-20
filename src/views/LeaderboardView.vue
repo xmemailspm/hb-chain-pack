@@ -301,7 +301,7 @@ watch(() => route.query.groupId, (value, previous) => {
       <div class="stat"><span>发包金额</span><strong>{{ formatAmount(stats.sendAmount) }}U</strong></div>
       <div class="stat"><span>抢包次数</span><strong>{{ stats.claimCount }}</strong></div>
       <div class="stat"><span>抢包金额</span><strong>{{ formatAmount(stats.receivedAmount) }}U</strong></div>
-      <div class="stat"><span>发包反水</span><strong>{{ formatAmount(stats.rebateAmount) }}U</strong></div>
+      <div class="stat"><span>首包反水</span><strong>{{ formatAmount(stats.rebateAmount) }}U</strong></div>
       <div class="stat"><span>群主分成</span><strong>{{ formatAmount(stats.groupCommissionAmount) }}U</strong></div>
     </section>
     <div class="filters">
@@ -335,7 +335,7 @@ watch(() => route.query.groupId, (value, previous) => {
     </section>
     <footer class="stats-note">
       <strong>统计说明</strong>
-      <p>1、盈利、亏损按已结算红包计算； 2、点包次数按成功领取次数计算； 3、数据仅统计当前群组</p>
+      <p>1、净盈亏＝已结算抢包金额－发包金额，不含首包反水和群主分成； 2、点包次数按成功领取次数计算； 3、数据仅统计当前群组</p>
     </footer>
     <Popup v-model:show="showGroupPicker" class="leaderboard-popup" position="bottom" round teleport="body" :lock-scroll="false" :lazy-render="false">
       <Picker :model-value="[selectedGroupId]" title="选择群聊" :columns="groupOptions" confirm-button-text="确定" cancel-button-text="取消" @confirm="confirmGroup" @cancel="showGroupPicker = false" />

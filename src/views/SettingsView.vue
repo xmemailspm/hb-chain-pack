@@ -138,7 +138,7 @@ onBeforeUnmount(() => controller?.abort())
       <section class="section"><div class="section-heading"><span>01</span><h2>消息通知</h2><small>通知偏好对本人所有群生效</small></div><div class="card notify-grid">
         <label
           v-for="item in [
-            { key: 'claim', title: '手动领取到账', visible: true }, { key: 'autoClaim', title: '自动抢包到账', visible: true }, { key: 'rebate', title: '发包反水到账', visible: true }, { key: 'groupFee', title: '群主分成到账', visible: isOwner }, { key: 'refund', title: '过期退款到账', visible: true }
+            { key: 'claim', title: '手动领取到账', visible: true }, { key: 'autoClaim', title: '自动抢包到账', visible: true }, { key: 'rebate', title: '首包反水到账', visible: true }, { key: 'groupFee', title: '群主分成到账', visible: isOwner }, { key: 'refund', title: '过期退款到账', visible: true }
           ]"
           v-show="item.visible"
           :key="item.key"
