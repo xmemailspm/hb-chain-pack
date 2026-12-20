@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
 import 'vant/es/dialog/style'
 import 'vant/es/toast/style'
-import { fetchSettings, stopAllAuto, updateAuto, updateGroupSync, updateNotify, type NotifySettings, type SettingsContext, type SettingsData } from '@/api/settings'
+import { fetchSettings, stopAllAuto, updateAuto, updateGroupSync, updateNotify, type ClaimDelay, type NotifySettings, type SettingsContext, type SettingsData } from '@/api/settings'
 import { getSettingsStart } from '@/utils/packetId'
 import { getTelegramInitData, waitTelegramInitData } from '@/utils/telegramInitData'
 
@@ -15,17 +15,9 @@ const saving = ref(false)
 const error = ref('')
 const profit = ref('0')
 const loss = ref('0')
-const timing = ref<'system' | 'now' | 'preset' | 'custom'>('system')
-const preset = ref(5)
-const seconds = ref('')
-// 只接受 0～30 秒，最多三位小数；非法输入不能回退为立即抢包。
-const delayMs = computed(() => {
-  if (timing.value === 'system') return null
-  if (timing.value === 'now') return 0
-  if (timing.value === 'preset') return preset.value * 1000
-  if (!/^(0|[1-9]\d?)(\.\d{1,3})?$/.test(seconds.value) || Number(seconds.value) > 30) return -1
-  return Math.round(Number(seconds.value) * 1000)
-})
+const useSystem = ref(true)
+const preset = ref<Exclude<ClaimDelay, null>>(0)
+const options = [{ ms: 0, label: '秒包' }, { ms: 15000, label: '15 秒' }, { ms: 30000, label: '30 秒' }] as const
 const autoChoice = ref<'enabled' | 'disabled'>('disabled')
 let controller: AbortController | undefined
 
@@ -44,7 +36,7 @@ const systemRule = computed(() => {
   return mode + ' · ' + protection + ' · 系统延迟 ' + range + ' 秒'
 })
 const isOwner = computed(() => settings.value?.isOwner === true)
-const canSaveAuto = computed(() => group.value?.canEnable === true && delayMs.value !== -1 && /^\d+(?:\.\d{1,8})?$/.test(profit.value) && /^\d+(?:\.\d{1,8})?$/.test(loss.value))
+const canSaveAuto = computed(() => group.value?.canEnable === true && /^\d+(?:\.\d{1,8})?$/.test(profit.value) && /^\d+(?:\.\d{1,8})?$/.test(loss.value))
 const netLabel = computed(() => {
   const value = group.value?.net || '0'
   return value.startsWith('-') ? value : `+${value}`
@@ -53,9 +45,8 @@ const netLabel = computed(() => {
 function syncForm() {
   if (!group.value) return
   const ms = rules.value?.delayMs
-  timing.value = ms == null ? 'system' : ms === 0 ? 'now' : [5000, 10000, 20000, 30000].includes(ms) ? 'preset' : 'custom'
-  preset.value = timing.value === 'preset' ? Number(ms) / 1000 : 5
-  seconds.value = timing.value === 'custom' ? String(Number(ms) / 1000) : ''
+  useSystem.value = ms == null
+  preset.value = ms ?? 0
   profit.value = group.value.profit
   loss.value = group.value.loss
   autoChoice.value = group.value.enabled === 1 ? 'enabled' : 'disabled'
@@ -119,7 +110,7 @@ async function saveAuto() {
   try {
     const initData = await waitTelegramInitData()
     await updateAuto({ ...context.value, initData }, {
-      enabled: 1, ...(rules.value ? { delayMs: delayMs.value } : {}), profit: profit.value, loss: loss.value, version: settings.value.group.version
+      enabled: 1, ...(rules.value ? { delayMs: useSystem.value ? null : preset.value } : {}), profit: profit.value, loss: loss.value, version: settings.value.group.version
     })
     showSuccessToast('自动抢包设置已更新')
     await load()
@@ -176,20 +167,18 @@ onBeforeUnmount(() => controller?.abort())
         <div class="auto-actions"><button class="secondary-button" type="button" :disabled="saving || group?.enabled !== 1" @click="stopCurrent">停止本群</button><button class="danger-button" type="button" :disabled="saving" @click="stopAll">一键停止所有群</button></div>
         <div v-if="group?.canEnable" class="thresholds">
           <div v-if="rules" class="timing">
-            <label>抢包时机
-              <select v-model="timing" :disabled="saving">
-                <option value="system">跟随系统默认</option><option value="now">发包即抢（0 秒）</option>
-                <option value="preset">延迟抢包</option><option value="custom">自定义时间</option>
-              </select>
-            </label>
-            <div v-if="timing === 'preset'" class="presets">
-              <button v-for="n in [5, 10, 20, 30]" :key="n" type="button" :disabled="saving" :aria-pressed="preset === n" @click="preset = n">{{ n }} 秒</button>
+            <strong>抢包时机</strong>
+            <div class="timing-mode" role="group" aria-label="抢包时机">
+              <button type="button" :disabled="saving" :aria-pressed="useSystem" @click="useSystem = true">跟随系统</button>
+              <button type="button" :disabled="saving" :aria-pressed="!useSystem" @click="useSystem = false">自定义</button>
             </div>
-            <label v-if="timing === 'custom'">延迟（秒）<input v-model.trim="seconds" :disabled="saving" inputmode="decimal" placeholder="0～30，如 0.01" /></label>
-            <small v-if="delayMs === -1" class="negative">请输入 0～30 秒，最多三位小数</small>
-            <small>{{ systemRule }}</small>
-            <small v-if="rules.priority === 0 && rules.protectMs">手动保护期结束后，才开始计算自动抢包延迟。</small>
-            <small>仅对新加入的抢包计划生效，实际执行受排队和限流影响。</small>
+            <small v-if="useSystem">{{ systemRule }}</small>
+            <template v-else>
+              <div class="presets" role="group" aria-label="延迟档位">
+                <button v-for="item in options" :key="item.ms" type="button" :disabled="saving" :aria-pressed="preset === item.ms" @click="preset = item.ms">{{ item.label }}</button>
+              </div>
+              <small>{{ preset ? '延迟 ' + preset / 1000 + ' 秒参与' : '立即参与' }}，不受手动保护期影响。</small>
+            </template>
           </div>
           <div class="fields"><label>止盈 <span>U</span><input v-model.trim="profit" type="text" inputmode="decimal" /></label><label>止损 <span>U</span><input v-model.trim="loss" type="text" inputmode="decimal" /></label></div><button class="primary-button" type="button" :disabled="saving || !canSaveAuto" @click="saveAuto">开启并保存当前策略</button></div><p v-else class="muted condition">当前不满足开启自动抢包的条件，可停止已有策略。</p>
       </div></section>
@@ -217,10 +206,12 @@ onBeforeUnmount(() => controller?.abort())
 @media (max-width: 360px) { .content { padding-inline: 12px; }.card { padding-inline: 12px; }.section-heading small { font-size: 9px; }.notify-grid { gap: 0 8px; }.notify-item { font-size: 12px; } }
 @media (min-width: 481px) { .settings-page { box-shadow: 0 0 50px #182c261a; } }
 .timing { display: grid; gap: 9px; margin-bottom: 16px; color: #78645e; font-size: 13px; }
-.timing label { display: flex; align-items: center; justify-content: space-between; }
-.timing select, .timing input { box-sizing: border-box; width: 63%; padding: 9px; border: 1px solid #edd9ce; border-radius: 8px; background: white; color: #583b34; font-size: 14px; }
-.timing small { font-size: 12px; line-height: 1.5; }
-.presets { display: flex; gap: 6px; }
-.presets button { flex: 1; padding: 8px 0; background: #fff4ed; color: #a54d3c; border: 0; border-radius: 8px; }
-.presets button[aria-pressed="true"] { background: #f26553; color: #fff; }
+.timing strong { color: #563830; font-size: 14px; }
+.timing small { font-size: 12px; line-height: 1.6; }
+.timing-mode, .presets { display: flex; gap: 6px; }
+.timing-mode { padding: 4px; background: #faf1eb; border-radius: 13px; }
+.timing button { flex: 1; min-height: 40px; color: #795a50; font-size: 14px; border-radius: 10px; background: transparent; border: 1px solid transparent; }
+.timing button[aria-pressed="true"] { color: #fff; background: #ed5945; font-weight: 600; }
+.presets button { border-color: #f2ded4; }
+.presets button[aria-pressed="true"] { background: #fff2eb; border-color: #f26553; color: #c93624; }
 </style>

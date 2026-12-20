@@ -4,13 +4,18 @@ const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/
 
 type ApiReply<T> = { code?: number | string; msg?: string; data?: T | null }
 export type NotifySettings = { claim: number; autoClaim: number; rebate: number; groupFee: number; refund: number }
+/** 与服务端固定档位一致，单位为毫秒，空值表示跟随系统。 */
+export type ClaimDelay = 0 | 15000 | 30000 | null
+function isDelay(value: unknown): value is ClaimDelay {
+  return value === null || value === 0 || value === 15000 || value === 30000
+}
 export type GroupSettings = {
   groupId: string
   groupName: string
   canSync: boolean
   sync?: number
   /** 旧服务无时间规则时不提交延迟；null 跟随系统，0 为即抢。 */
-  timing?: { delayMs: number | null; priority: number; protectMs: number; min: number; max: number }
+  timing?: { delayMs: ClaimDelay; priority: number; protectMs: number; min: number; max: number }
   canEnable: boolean
   enabled: number
   profit: string
@@ -90,7 +95,7 @@ export async function fetchSettings(context: SettingsContext, signal?: AbortSign
       canSync: group.canSync === true,
       ...(group.sync === undefined ? {} : { sync: flag(group.sync) }),
       timing: typeof group.minDelayMs === 'number' ? {
-        delayMs: group.delayMs == null ? null : Number(group.delayMs),
+        delayMs: isDelay(group.delayMs) ? group.delayMs : null,
         priority: Number(group.priority), protectMs: Number(group.protectMs),
         min: group.minDelayMs, max: Number(group.maxDelayMs)
       } : undefined,
@@ -112,7 +117,8 @@ export async function updateNotify(context: SettingsContext, values: Partial<Not
   }
 }
 
-export async function updateAuto(context: SettingsContext, values: { enabled: 1; delayMs?: number | null; profit: string; loss: string; version: string } | { enabled: 0 }, signal?: AbortSignal): Promise<Record<string, unknown>> {
+export async function updateAuto(context: SettingsContext, values: { enabled: 1; delayMs?: ClaimDelay; profit: string; loss: string; version: string } | { enabled: 0 }, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  if (values.enabled && 'delayMs' in values && !isDelay(values.delayMs)) throw new SettingsApiError('请选择有效的抢包时机', 400)
   return request('/app/hbjl/settings/update', { ...common(context), type: 'auto', ...values }, signal)
 }
 
