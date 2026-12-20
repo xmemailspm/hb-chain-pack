@@ -22,6 +22,8 @@ const boards: { id: RankType; label: string }[] = [
 ]
 const activeBoard = ref<RankType>('PROFIT')
 const selectedGroupId = ref('')
+// 选择统计范围不丢失验签入口，刷新和群列表翻页仍可回到全群榜。
+const entryGroupId = ref(String(route.query.entryGroupId || getRankGroupId(route) || ''))
 const selectedGroupName = ref('选择群聊')
 const selectedDate = ref('')
 const groups = ref<RankGroup[]>([])
@@ -96,6 +98,7 @@ function rankTime(value: string | null) {
 
 function mergeGroups(current: RankGroup[], incoming: RankGroup[], selected: RankGroup) {
   const result = new Map(current.map(group => [group.groupId, group]))
+  result.set('0', {groupId:'0',groupName:'所有群'})
   for (const group of incoming) result.set(group.groupId, group)
   result.set(selected.groupId, selected)
   return [...result.values()]
@@ -128,6 +131,7 @@ async function loadFirstPage(recoveringCursor = false) {
     const groupId = selectedGroupId.value || getRankGroupId(route)
     if (!groupId) throw new Error('缺少群 ID，请从机器人排行榜入口进入')
     const result = await fetchRank({
+      entryGroupId: entryGroupId.value,
       groupId, initData, ...(selectedDate.value ? { date: selectedDate.value } : {}),
       type: activeBoard.value
     }, current.signal)
@@ -165,6 +169,7 @@ async function loadMore() {
     const initData = await waitTelegramInitData()
     if (current.signal.aborted) return
     const result = await fetchRank({
+      entryGroupId: entryGroupId.value,
       groupId: selectedGroupId.value, initData, date: selectedDate.value,
       type: activeBoard.value, cursor: nextCursor
     }, current.signal)
@@ -213,6 +218,7 @@ async function loadMoreGroups() {
     const initData = await waitTelegramInitData()
     if (current.signal.aborted) return
     const result = await fetchRank({
+      entryGroupId: entryGroupId.value,
       groupId: selectedGroupId.value, initData, date: selectedDate.value,
       type: activeBoard.value, groupCursor: nextCursor
     }, current.signal)
@@ -244,7 +250,7 @@ function confirmGroup({ selectedValues }: { selectedValues: (string | number)[] 
   if (nextId === selectedGroupId.value) return
   selectedGroupId.value = nextId
   selectedGroupName.value = group?.groupName || nextId
-  void router.replace({ name: 'leaderboard', query: { groupId: nextId } })
+  void router.replace({ name: 'leaderboard', query: { groupId: nextId, entryGroupId: entryGroupId.value } })
   void loadFirstPage()
 }
 
@@ -294,7 +300,8 @@ watch(() => route.query.groupId, (value, previous) => {
   <main class="leaderboard-page">
     <header class="page-header">
       <h1>排行榜</h1>
-      <RouterLink class="history-link" :to="{ name: 'history', query: { ...(selectedGroupId ? { groupId: selectedGroupId, groupName: selectedGroupName } : {}), ...(selectedDate ? { date: selectedDate } : {}) } }">历史明细<span aria-hidden="true">›</span></RouterLink>
+      <button v-if="selectedGroupId === '0'" class="history-link" @click="showGroupPicker = true">选群查看明细 ›</button>
+      <RouterLink v-else class="history-link" :to="{ name: 'history', query: { ...(selectedGroupId ? { groupId: selectedGroupId, groupName: selectedGroupName } : {}), ...(selectedDate ? { date: selectedDate } : {}) } }">历史明细<span aria-hidden="true">›</span></RouterLink>
     </header>
     <section class="stats-grid" aria-label="红包统计">
       <div class="stat"><span>发包次数</span><strong>{{ stats.sendCount }}</strong></div>
@@ -335,7 +342,7 @@ watch(() => route.query.groupId, (value, previous) => {
     </section>
     <footer class="stats-note">
       <strong>统计说明</strong>
-      <p>1、净盈亏＝已结算抢包金额－发包金额，不含首包反水和群主分成； 2、点包次数按成功领取次数计算； 3、数据仅统计当前群组</p>
+      <p>1、净盈亏＝已结算抢包金额－发包金额，不含首包反水和群主分成； 2、点包次数按成功领取次数计算； 3、{{ selectedGroupId === '0' ? '所有群合并统计，同一红包只计算一次' : '统计当前群组' }}</p>
     </footer>
     <Popup v-model:show="showGroupPicker" class="leaderboard-popup" position="bottom" round teleport="body" :lock-scroll="false" :lazy-render="false">
       <Picker :model-value="[selectedGroupId]" title="选择群聊" :columns="groupOptions" confirm-button-text="确定" cancel-button-text="取消" @confirm="confirmGroup" @cancel="showGroupPicker = false" />

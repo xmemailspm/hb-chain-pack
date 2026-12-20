@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory, type RouteLocationNormalized } from 'vue-router'
-import { getPacketStart, getRankStartGroupId, getSettingsStart } from '../utils/packetId'
+import { getPacketStart, getRankLaunch, getSettingsStart } from '../utils/packetId'
 
 const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
@@ -59,9 +59,9 @@ router.beforeEach(async (to) => {
     if (to.name === 'settings' && to.query.groupId === settingsStart.groupId && to.query.robotId === settingsStart.robotId) return true
     return { name: 'settings', query: settingsStart, replace: true }
   }
-  const rankGroupId = getRankStartGroupId(to)
+  const rankGroupId = getRankLaunch(to)
   if (rankGroupId) {
-    return { name: 'leaderboard', query: { groupId: rankGroupId }, replace: true }
+    return { name: 'leaderboard', query: { groupId: rankGroupId.local ? rankGroupId.id : "0", entryGroupId: rankGroupId.id }, replace: true }
   }
   const start = getPacketStart(to)
   if (!start) return true

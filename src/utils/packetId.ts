@@ -77,6 +77,11 @@ export function getRankGroupId(route: PacketRoute): string | undefined {
 }
 
 export function getRankStartGroupId(route: PacketRoute): string | undefined {
+  return getRankLaunch(route)?.id
+}
+
+/** 默认进入全群榜，本群指令通过后缀明确指定本群。 */
+export function getRankLaunch(route: PacketRoute) {
   const initStart = new URLSearchParams(getTelegramInitData()).get('start_param')
   const url = new URL(window.location.href)
   const hashQuery = url.hash.includes('?') ? url.hash.slice(url.hash.indexOf('?') + 1) : url.hash.slice(1)
@@ -87,7 +92,7 @@ export function getRankStartGroupId(route: PacketRoute): string | undefined {
     new URLSearchParams(hashQuery).get('startapp'),
     initStart, window.Telegram?.WebApp?.initDataUnsafe?.start_param
   ]) {
-    const match = /^hbjl_rank_(\d+)$/.exec(value?.trim() || '')
-    if (match) return match[1]
+    const match = /^hbjl_rank_([1-9]\d*)(_bq)?$/.exec(value?.trim() || '')
+    if (match) return { id: match[1], local: Boolean(match[2]) }
   }
 }

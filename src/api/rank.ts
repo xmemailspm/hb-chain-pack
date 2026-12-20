@@ -30,6 +30,8 @@ export type RankData = {
   nextCursor: string | null
 }
 export type RankRequest = {
+  /** 所有群查询用真实入口群校验机器人，不能以 0 代替。 */
+  entryGroupId?: string
   groupId: string
   initData: string
   date?: string
