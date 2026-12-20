@@ -306,8 +306,8 @@ watch(() => route.query.groupId, (value, previous) => {
   <main class="leaderboard-page">
     <header class="page-header">
       <h1>排行榜</h1>
-      <button v-if="selectedGroupId === '0'" class="history-link" @click="showGroupPicker = true">选群查看明细 ›</button>
-      <RouterLink v-else class="history-link" :to="{ name: 'history', query: { ...(selectedGroupId ? { groupId: selectedGroupId, groupName: selectedGroupName } : {}), ...(selectedDate ? { date: selectedDate } : {}) } }">历史明细<span aria-hidden="true">›</span></RouterLink>
+      <button v-if="selectedGroupId === '0'" type="button" class="history-link" @click="showGroupPicker = true">选群查看明细</button>
+      <RouterLink v-else class="history-link" :to="{ name: 'history', query: { ...(selectedGroupId ? { groupId: selectedGroupId, groupName: selectedGroupName } : {}), ...(selectedDate ? { date: selectedDate } : {}) } }">历史明细</RouterLink>
     </header>
     <section class="stats-grid" aria-label="红包统计">
       <div class="stat"><span>发包次数</span><strong>{{ stats.sendCount }}</strong></div>
@@ -376,8 +376,33 @@ watch(() => route.query.groupId, (value, previous) => {
 
 .page-header { position: relative; display: grid; flex: none; place-items: center; height: 52px; }
 .page-header h1 { margin: 0; font-size: 18px; font-weight: 600; }
-.history-link { position: absolute; right: 0; display: inline-flex; align-items: center; gap: 3px; min-height: 36px; padding: 0 3px 0 9px; color: #fff; font-size: 13px; text-decoration: none; white-space: nowrap; }
-.history-link span { font-size: 23px; line-height: 1; }
+.history-link {
+  position: absolute;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 3px 0 8px;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.history-link::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.history-link:active { opacity: .75; }
 
 .stats-grid { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .stat { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0; height: 64px; padding: 0 16px; border-radius: 8px; background: #fb8074; }
