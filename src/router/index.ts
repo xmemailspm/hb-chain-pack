@@ -51,7 +51,13 @@ router.beforeEach(async (to) => {
   if (launchHandled) return true
   launchHandled = true
   const explicitGroupId = typeof to.query.groupId === 'string' && to.query.groupId.trim()
-  if ((to.name === 'leaderboard' || to.name === 'history') && explicitGroupId) return true
+  if (to.name === 'history' && explicitGroupId) return true
+  // 冷启动时旧链接中的群编号只是验签入口，只有本群指令显式指定单群。
+  if (to.name === 'leaderboard' && explicitGroupId) {
+    const start = getRankLaunch(to)
+    const entry = start?.id || to.query.entryGroupId || explicitGroupId
+    return { name: 'leaderboard', query: { groupId: start?.local ? start.id : '0', entryGroupId: entry }, replace: true }
+  }
   if (to.name === 'settings' && typeof to.query.groupId === 'string' && typeof to.query.robotId === 'string') return true
 
   const settingsStart = await waitSettingsStart(to)

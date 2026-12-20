@@ -217,7 +217,7 @@ watch(() => route.query.groupId, (next, previous) => {
 <template>
   <main class="history-page">
     <header class="page-header">
-      <RouterLink class="back-link" :to="{ name: 'leaderboard', query: groupId ? { groupId } : {} }" aria-label="返回排行榜">‹</RouterLink>
+      <RouterLink class="back-link" :to="{ name: 'leaderboard', query: groupId ? { groupId: '0', entryGroupId: groupId } : {} }" aria-label="返回排行榜">‹</RouterLink>
       <h1>历史明细</h1>
     </header>
     <div class="summary"><span class="summary-caption">{{ currentTab.title }}</span><div class="summary-grid"><div><span>{{ currentTab.countLabel }}</span><strong>{{ summary?.count ?? '—' }} <small>笔</small></strong></div><div><span>{{ currentTab.amountLabel }}</span><strong>{{ summary?.amount ?? '—' }} <small>U</small></strong></div></div></div>

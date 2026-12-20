@@ -24,7 +24,7 @@ const activeBoard = ref<RankType>('PROFIT')
 const selectedGroupId = ref('')
 // 选择统计范围不丢失验签入口，刷新和群列表翻页仍可回到全群榜。
 const entryGroupId = ref(String(route.query.entryGroupId || getRankGroupId(route) || ''))
-const selectedGroupName = ref('选择群聊')
+const selectedGroupName = ref('所有群')
 const selectedDate = ref('')
 const groups = ref<RankGroup[]>([])
 const groupCursor = ref<string | null>(null)
@@ -96,11 +96,10 @@ function rankTime(value: string | null) {
   return match?.[1] || ''
 }
 
-function mergeGroups(current: RankGroup[], incoming: RankGroup[], selected: RankGroup) {
+function mergeGroups(current: RankGroup[], incoming: RankGroup[]) {
   const result = new Map(current.map(group => [group.groupId, group]))
   result.set('0', {groupId:'0',groupName:'所有群'})
   for (const group of incoming) result.set(group.groupId, group)
-  result.set(selected.groupId, selected)
   return [...result.values()]
 }
 
@@ -142,8 +141,9 @@ async function loadFirstPage(recoveringCursor = false) {
     stats.value = result.myStats
     items.value = result.items
     cursor.value = result.nextCursor
-    groups.value = mergeGroups([], result.groups, result.group)
-    groupCursor.value = result.nextGroupCursor
+    groups.value = mergeGroups([], [])
+    groupCursor.value = result.nextGroupCursor === '0' ? '0' : null
+    groupError.value = ''
     loaded.value = true
   } catch (cause) {
     if (!current.signal.aborted) error.value = showError(cause, '排行榜加载失败')
@@ -207,6 +207,11 @@ async function loadMore() {
   }
 }
 
+// 仅在打开下拉框时加载参与群，不把启动链接里的群强行加入选项。
+watch(showGroupPicker, open => {
+  if (open && groupCursor.value === '0') void loadMoreGroups()
+})
+
 async function loadMoreGroups() {
   if (!groupCursor.value || loadingGroups.value || !selectedGroupId.value) return
   const nextCursor = groupCursor.value
@@ -223,7 +228,7 @@ async function loadMoreGroups() {
       type: activeBoard.value, groupCursor: nextCursor
     }, current.signal)
     if (current.signal.aborted) return
-    groups.value = mergeGroups(groups.value, result.groups, result.group)
+    groups.value = mergeGroups(groups.value, result.groups)
     groupCursor.value = result.nextGroupCursor === nextCursor ? null : result.nextGroupCursor
   } catch (cause) {
     if (current.signal.aborted) return
@@ -276,7 +281,8 @@ function selectBoard(type: RankType) {
 
 onActivated(() => {
   const groupId = getRankGroupId(route)
-  const groupChanged = Boolean(groupId && groupId !== selectedGroupId.value)
+  // 从明细返回重新按服务端北京时间取今天，不能沿用上一次的历史日期。
+  const groupChanged = Boolean(groupId && (groupId !== selectedGroupId.value || groupId === '0'))
   if (groupChanged) {
     selectedGroupId.value = groupId!
     selectedDate.value = ''
@@ -345,7 +351,7 @@ watch(() => route.query.groupId, (value, previous) => {
       <p>1、净盈亏＝已结算抢包金额－发包金额，不含首包反水和群主分成； 2、点包次数按成功领取次数计算； 3、{{ selectedGroupId === '0' ? '所有群合并统计，同一红包只计算一次' : '统计当前群组' }}</p>
     </footer>
     <Popup v-model:show="showGroupPicker" class="leaderboard-popup" position="bottom" round teleport="body" :lock-scroll="false" :lazy-render="false">
-      <Picker :model-value="[selectedGroupId]" title="选择群聊" :columns="groupOptions" confirm-button-text="确定" cancel-button-text="取消" @confirm="confirmGroup" @cancel="showGroupPicker = false" />
+      <Picker :model-value="[selectedGroupId]" title="近90天参与的群" :columns="groupOptions" confirm-button-text="确定" cancel-button-text="取消" @confirm="confirmGroup" @cancel="showGroupPicker = false" />
       <button v-if="groupCursor || groupError" class="group-more" type="button" :disabled="loadingGroups" @click="loadMoreGroups">{{ loadingGroups ? '加载中...' : groupError ? '加载失败，点击重试' : '加载更多群聊' }}</button>
     </Popup>
     <Popup v-model:show="showDatePicker" class="leaderboard-popup" position="bottom" round teleport="body" :lock-scroll="false" :lazy-render="false">
