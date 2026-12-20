@@ -9,6 +9,8 @@ export type GroupSettings = {
   groupName: string
   canSync: boolean
   sync?: number
+  /** 旧服务无时间规则时不提交延迟；null 跟随系统，0 为即抢。 */
+  timing?: { delayMs: number | null; priority: number; protectMs: number; min: number; max: number }
   canEnable: boolean
   enabled: number
   profit: string
@@ -87,6 +89,11 @@ export async function fetchSettings(context: SettingsContext, signal?: AbortSign
       groupName: text(group.groupName, groupId),
       canSync: group.canSync === true,
       ...(group.sync === undefined ? {} : { sync: flag(group.sync) }),
+      timing: typeof group.minDelayMs === 'number' ? {
+        delayMs: group.delayMs == null ? null : Number(group.delayMs),
+        priority: Number(group.priority), protectMs: Number(group.protectMs),
+        min: group.minDelayMs, max: Number(group.maxDelayMs)
+      } : undefined,
       canEnable: group.canEnable === true,
       enabled: flag(group.enabled),
       profit: text(group.profit, '0'),
@@ -105,7 +112,7 @@ export async function updateNotify(context: SettingsContext, values: Partial<Not
   }
 }
 
-export async function updateAuto(context: SettingsContext, values: { enabled: 1; profit: string; loss: string; version: string } | { enabled: 0 }, signal?: AbortSignal): Promise<Record<string, unknown>> {
+export async function updateAuto(context: SettingsContext, values: { enabled: 1; delayMs?: number | null; profit: string; loss: string; version: string } | { enabled: 0 }, signal?: AbortSignal): Promise<Record<string, unknown>> {
   return request('/app/hbjl/settings/update', { ...common(context), type: 'auto', ...values }, signal)
 }
 

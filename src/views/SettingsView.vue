@@ -15,6 +15,17 @@ const saving = ref(false)
 const error = ref('')
 const profit = ref('0')
 const loss = ref('0')
+const timing = ref<'system' | 'now' | 'preset' | 'custom'>('system')
+const preset = ref(5)
+const seconds = ref('')
+// 只接受 0～30 秒，最多三位小数；非法输入不能回退为立即抢包。
+const delayMs = computed(() => {
+  if (timing.value === 'system') return null
+  if (timing.value === 'now') return 0
+  if (timing.value === 'preset') return preset.value * 1000
+  if (!/^(0|[1-9]\d?)(\.\d{1,3})?$/.test(seconds.value) || Number(seconds.value) > 30) return -1
+  return Math.round(Number(seconds.value) * 1000)
+})
 const autoChoice = ref<'enabled' | 'disabled'>('disabled')
 let controller: AbortController | undefined
 
@@ -23,8 +34,17 @@ const robotId = computed(() => typeof route.query.robotId === 'string' ? route.q
 const hasContext = computed(() => Boolean(groupId.value && robotId.value))
 const context = computed<SettingsContext>(() => ({ groupId: groupId.value, robotId: robotId.value, initData: getTelegramInitData() }))
 const group = computed(() => settings.value?.group)
+const rules = computed(() => group.value?.timing)
+const systemRule = computed(() => {
+  const r = rules.value
+  if (!r) return ''
+  const mode = ['手动优先', '自动优先', '公平模式'][r.priority]
+  const protection = r.priority === 2 || !r.protectMs ? '无保护期' : '保护 ' + r.protectMs / 1000 + ' 秒'
+  const range = r.min === r.max ? '固定 ' + r.min / 1000 : '随机 ' + r.min / 1000 + '～' + r.max / 1000
+  return mode + ' · ' + protection + ' · 系统延迟 ' + range + ' 秒'
+})
 const isOwner = computed(() => settings.value?.isOwner === true)
-const canSaveAuto = computed(() => group.value?.canEnable === true && /^\d+(?:\.\d{1,8})?$/.test(profit.value) && /^\d+(?:\.\d{1,8})?$/.test(loss.value))
+const canSaveAuto = computed(() => group.value?.canEnable === true && delayMs.value !== -1 && /^\d+(?:\.\d{1,8})?$/.test(profit.value) && /^\d+(?:\.\d{1,8})?$/.test(loss.value))
 const netLabel = computed(() => {
   const value = group.value?.net || '0'
   return value.startsWith('-') ? value : `+${value}`
@@ -32,6 +52,10 @@ const netLabel = computed(() => {
 
 function syncForm() {
   if (!group.value) return
+  const ms = rules.value?.delayMs
+  timing.value = ms == null ? 'system' : ms === 0 ? 'now' : [5000, 10000, 20000, 30000].includes(ms) ? 'preset' : 'custom'
+  preset.value = timing.value === 'preset' ? Number(ms) / 1000 : 5
+  seconds.value = timing.value === 'custom' ? String(Number(ms) / 1000) : ''
   profit.value = group.value.profit
   loss.value = group.value.loss
   autoChoice.value = group.value.enabled === 1 ? 'enabled' : 'disabled'
@@ -95,7 +119,7 @@ async function saveAuto() {
   try {
     const initData = await waitTelegramInitData()
     await updateAuto({ ...context.value, initData }, {
-      enabled: 1, profit: profit.value, loss: loss.value, version: settings.value.group.version
+      enabled: 1, ...(rules.value ? { delayMs: delayMs.value } : {}), profit: profit.value, loss: loss.value, version: settings.value.group.version
     })
     showSuccessToast('自动抢包设置已更新')
     await load()
@@ -150,7 +174,24 @@ onBeforeUnmount(() => controller?.abort())
         <div class="status-line"><span>当前状态</span><strong :class="{ active: group?.enabled === 1 }">{{ group?.enabled === 1 ? '运行中' : '已停止' }}</strong></div>
         <div class="metrics"><div><span>本轮净盈亏</span><strong :class="{ negative: netLabel.startsWith('-') }">{{ netLabel }} U</strong></div><div><span>止盈 / 止损</span><strong>{{ group?.profit }} / {{ group?.loss }} U</strong></div></div>
         <div class="auto-actions"><button class="secondary-button" type="button" :disabled="saving || group?.enabled !== 1" @click="stopCurrent">停止本群</button><button class="danger-button" type="button" :disabled="saving" @click="stopAll">一键停止所有群</button></div>
-        <div v-if="group?.canEnable" class="thresholds"><div class="fields"><label>止盈 <span>U</span><input v-model.trim="profit" type="text" inputmode="decimal" /></label><label>止损 <span>U</span><input v-model.trim="loss" type="text" inputmode="decimal" /></label></div><button class="primary-button" type="button" :disabled="saving || !canSaveAuto" @click="saveAuto">开启并保存当前策略</button></div><p v-else class="muted condition">当前不满足开启自动抢包的条件，可停止已有策略。</p>
+        <div v-if="group?.canEnable" class="thresholds">
+          <div v-if="rules" class="timing">
+            <label>抢包时机
+              <select v-model="timing" :disabled="saving">
+                <option value="system">跟随系统默认</option><option value="now">发包即抢（0 秒）</option>
+                <option value="preset">延迟抢包</option><option value="custom">自定义时间</option>
+              </select>
+            </label>
+            <div v-if="timing === 'preset'" class="presets">
+              <button v-for="n in [5, 10, 20, 30]" :key="n" type="button" :disabled="saving" :aria-pressed="preset === n" @click="preset = n">{{ n }} 秒</button>
+            </div>
+            <label v-if="timing === 'custom'">延迟（秒）<input v-model.trim="seconds" :disabled="saving" inputmode="decimal" placeholder="0～30，如 0.01" /></label>
+            <small v-if="delayMs === -1" class="negative">请输入 0～30 秒，最多三位小数</small>
+            <small>{{ systemRule }}</small>
+            <small v-if="rules.priority === 0 && rules.protectMs">手动保护期结束后，才开始计算自动抢包延迟。</small>
+            <small>仅对新加入的抢包计划生效，实际执行受排队和限流影响。</small>
+          </div>
+          <div class="fields"><label>止盈 <span>U</span><input v-model.trim="profit" type="text" inputmode="decimal" /></label><label>止损 <span>U</span><input v-model.trim="loss" type="text" inputmode="decimal" /></label></div><button class="primary-button" type="button" :disabled="saving || !canSaveAuto" @click="saveAuto">开启并保存当前策略</button></div><p v-else class="muted condition">当前不满足开启自动抢包的条件，可停止已有策略。</p>
       </div></section>
       <section class="section"><div class="section-heading"><span>04</span><h2>当前群信息</h2></div><div class="card info-list"><div><span>群业务 ID</span><code>{{ group?.groupId }}</code></div><div><span>止盈止损版本</span><code>{{ group?.version }}</code></div><div><span>当前身份</span><strong>{{ isOwner ? '登记群主' : '普通成员' }}</strong></div></div></section>
       <p class="footer-hint">设置成功后页面会重新查询，以服务端返回状态为准。</p>
@@ -175,4 +216,11 @@ onBeforeUnmount(() => controller?.abort())
 .status-line { min-height: 52px; color: #78645e; font-size: 13px; }.status-line strong { color: #9a8982; }.status-line strong.active { color: #39a866; }.metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }.metrics > div { padding: 11px; border-radius: 9px; background: #fff7f2; }.metrics span { display: block; color: #a18c84; font-size: 11px; }.metrics strong { display: block; margin-top: 5px; color: #5d4037; font-size: 14px; }.metrics strong.negative { color: #d9584c; }.auto-actions { display: flex; gap: 8px; margin: 13px 0 3px; }.auto-actions button, .primary-button { flex: 1; height: 39px; border: 0; border-radius: 9px; font-size: 12px; cursor: pointer; }.secondary-button { color: #e26654; background: #fff0e9; }.danger-button { color: #fff; background: #dc6254; }.thresholds { padding-top: 8px; border-top: 1px solid #f7ebe7; }.fields { display: flex; gap: 12px; padding: 13px 0; }.fields label { position: relative; flex: 1; color: #7e635c; font-size: 12px; }.fields label span { position: absolute; right: 10px; bottom: 10px; color: #a9958e; }.fields input { display: block; width: 100%; height: 38px; margin-top: 6px; padding: 0 25px 0 10px; border: 1px solid #f2dfd6; border-radius: 8px; outline: 0; color: #53382f; background: #fffaf7; font-size: 13px; }.fields input:focus { border-color: #ef7664; }.primary-button { width: 100%; color: #fff; background: #f26553; }.auto-actions button:disabled, .primary-button:disabled { cursor: default; opacity: .45; }.condition { padding: 8px 0 13px; }.info-list > div { min-height: 45px; border-bottom: 1px solid #f7ebe7; color: #866e66; font-size: 12px; }.info-list > div:last-child { border-bottom: 0; }.info-list code, .info-list strong { color: #5c4239; font-size: 12px; }.footer-hint, .state-panel { color: #967971; font-size: 12px; text-align: center; }.footer-hint { margin: 17px 0 3px; }.state-panel { display: grid; place-items: center; height: calc(100% - 52px); padding: 30px; line-height: 1.7; }.error-panel button { margin-top: 12px; padding: 8px 15px; border: 0; border-radius: 8px; color: #fff; background: #f26553; }.error-panel p { margin: 0; }
 @media (max-width: 360px) { .content { padding-inline: 12px; }.card { padding-inline: 12px; }.section-heading small { font-size: 9px; }.notify-grid { gap: 0 8px; }.notify-item { font-size: 12px; } }
 @media (min-width: 481px) { .settings-page { box-shadow: 0 0 50px #182c261a; } }
+.timing { display: grid; gap: 9px; margin-bottom: 16px; color: #78645e; font-size: 13px; }
+.timing label { display: flex; align-items: center; justify-content: space-between; }
+.timing select, .timing input { box-sizing: border-box; width: 63%; padding: 9px; border: 1px solid #edd9ce; border-radius: 8px; background: white; color: #583b34; font-size: 14px; }
+.timing small { font-size: 12px; line-height: 1.5; }
+.presets { display: flex; gap: 6px; }
+.presets button { flex: 1; padding: 8px 0; background: #fff4ed; color: #a54d3c; border: 0; border-radius: 8px; }
+.presets button[aria-pressed="true"] { background: #f26553; color: #fff; }
 </style>
