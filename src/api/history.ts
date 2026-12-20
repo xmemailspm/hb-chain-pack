@@ -5,6 +5,7 @@ const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/
 export type HistoryType = 'ALL' | 'SEND' | 'CLAIM' | 'REBATE' | 'GROUP_FEE'
 export type HistoryItemType = Exclude<HistoryType, 'ALL'>
 export type HistoryItem = {
+  groupName: string
   packId: string
   roundNum: number
   type: HistoryItemType
@@ -22,6 +23,7 @@ export type HistoryPage = {
   nextCursor: string | null
 }
 export type HistoryRequest = {
+  entryGroupId: string
   groupId: string
   date: string
   initData: string
@@ -79,7 +81,7 @@ export async function fetchHistory(payload: HistoryRequest, signal?: AbortSignal
       typeof item.time !== 'string') {
       throw new HistoryApiError('历史明细记录格式异常，请稍后重试', response.status)
     }
-    return { packId: item.packId, roundNum: item.roundNum as number, type: item.type as HistoryItemType, amount: item.amount, time: item.time }
+    return { groupName: typeof item.groupName === 'string' ? item.groupName : '', packId: item.packId, roundNum: item.roundNum as number, type: item.type as HistoryItemType, amount: item.amount, time: item.time }
   })
   return {
     groupId: data.groupId as string,

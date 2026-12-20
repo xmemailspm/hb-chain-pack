@@ -281,13 +281,13 @@ function selectBoard(type: RankType) {
 
 onActivated(() => {
   const groupId = getRankGroupId(route)
-  // 从明细返回重新按服务端北京时间取今天，不能沿用上一次的历史日期。
-  const groupChanged = Boolean(groupId && (groupId !== selectedGroupId.value || groupId === '0'))
+  // 冷启动由接口默认今天；从明细返回时保留排行榜原先选中的日期。
+  const groupChanged = Boolean(groupId && groupId !== selectedGroupId.value)
   if (groupChanged) {
     selectedGroupId.value = groupId!
     selectedDate.value = ''
   }
-  if (groupChanged || !loaded.value) void loadFirstPage()
+  void loadFirstPage()
 })
 onDeactivated(() => { controller?.abort(); pageController?.abort(); groupController?.abort() })
 onBeforeUnmount(() => { controller?.abort(); pageController?.abort(); groupController?.abort(); window.clearTimeout(rateLimitTimer) })
@@ -306,8 +306,7 @@ watch(() => route.query.groupId, (value, previous) => {
   <main class="leaderboard-page">
     <header class="page-header">
       <h1>排行榜</h1>
-      <button v-if="selectedGroupId === '0'" type="button" class="history-link" @click="showGroupPicker = true">选群查看明细</button>
-      <RouterLink v-else class="history-link" :to="{ name: 'history', query: { ...(selectedGroupId ? { groupId: selectedGroupId, groupName: selectedGroupName } : {}), ...(selectedDate ? { date: selectedDate } : {}) } }">历史明细</RouterLink>
+      <RouterLink v-if="selectedGroupId && selectedDate" class="history-link" :to="{ name: 'history', query: { groupId: selectedGroupId, entryGroupId, groupName: selectedGroupName, date: selectedDate } }">历史明细</RouterLink>
     </header>
     <section class="stats-grid" aria-label="红包统计">
       <div class="stat"><span>发包次数</span><strong>{{ stats.sendCount }}</strong></div>
