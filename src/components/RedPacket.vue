@@ -353,26 +353,31 @@ function openDetails() {
 }
 
 function handlePacketClick() {
-  if (isDrawn.value) openDetails()
+  if (isSpinning.value || isClaiming.value || initialLoading.value) return
+  if (isDrawn.value) startSpin()
   else openPacket()
 }
 
+function startSpin() {
+  isSpinning.value = true
+  spinFinished.value = false
+  finishTimer = window.setTimeout(finishSpin, 1350)
+}
+
 function openPacket() {
-  if (isSpinning.value || isClaiming.value || !canClaim.value || initialLoading.value) return
+  if (!canClaim.value) return
   const packId = getPacketId(route)
   const initData = getTelegramInitData()
   if (!packId || !initData) {
     claimError.value = '红包信息缺失，请重新进入'
     return
   }
-  isSpinning.value = true
   isClaiming.value = true
-  spinFinished.value = false
+  startSpin()
   claimError.value = null
   claimedPackId.value = undefined
   const controller = new AbortController()
   claimController = controller
-  finishTimer = window.setTimeout(finishSpin, 1350)
   claimDebounceTimer = window.setTimeout(() => {
     claimDebounceTimer = undefined
     void submitClaim(packId, initData, controller)
@@ -383,7 +388,12 @@ function finishSpin() {
   if (!isSpinning.value || spinFinished.value) return
   window.clearTimeout(finishTimer)
   spinFinished.value = true
-  settleClaim()
+  if (isClaiming.value) {
+    settleClaim()
+  } else {
+    isSpinning.value = false
+    openDetails()
+  }
 }
 
 function settleClaim() {
@@ -416,6 +426,7 @@ async function submitClaim(packId: string, initData: string, controller: AbortCo
 
 function closePacket() {
   if (isUnlocking.value || isClaiming.value) return
+  if (isSpinning.value) stopClaim()
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   const webApp = window.Telegram?.WebApp
   if (webApp && (getTelegramInitData() || webApp.platform !== 'unknown')) webApp.close()
