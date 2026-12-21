@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showConfirmDialog, showFailToast, showLoadingToast } from 'vant'
+import { showConfirmDialog, showFailToast } from 'vant'
 import 'vant/es/dialog/style'
 import 'vant/es/toast/style'
 import PaymentPassword from './PaymentPassword.vue'
@@ -9,8 +9,8 @@ import OpenRedPacket from './OpenRedPacket.vue'
 import PacketSender from './PacketSender.vue'
 import { fetchPacketDetail, type PacketDetail, type PacketViewStatus } from '@/api/detail'
 import { unlockPacket } from '@/api/unlock'
-import { claimPacket, type ClaimResult } from '@/api/claim'
-import { getPacketId, getPacketStart } from '@/utils/packetId'
+import { claimPacket } from '@/api/claim'
+import { getPacketId } from '@/utils/packetId'
 import { getTelegramInitData, waitTelegramInitData } from '@/utils/telegramInitData'
 import { preloadImage } from '@/utils/preloadImage'
 
@@ -28,20 +28,26 @@ const isUnlocking = ref(false)
 const isSpinning = ref(false)
 const isClaiming = ref(false)
 const spinFinished = ref(false)
-const claimResult = ref<ClaimResult | null>(null)
+const claimedPackId = ref<string>()
 const claimError = ref<string | null>(null)
 const unlockConfirmed = ref(false)
 const paymentForm = ref<InstanceType<typeof PaymentPassword> | null>(null)
 const status = computed<PacketViewStatus>(() => detail.value?.viewStatus || 'UNAVAILABLE')
+const claimedHere = computed(() => Boolean(claimedPackId.value && claimedPackId.value === getPacketId(route)))
+const isDrawn = computed(() => status.value === 'FINISHED')
+const isFullyClaimed = computed(() => Boolean(detail.value && detail.value.totalCount > 0 && detail.value.claimedCount >= detail.value.totalCount))
+const waitingForDraw = computed(() => !isDrawn.value && status.value !== 'EXPIRED' && (
+  status.value === 'WAITING_DRAW' || detail.value?.claimed === true ||
+  (status.value === 'CAN_CLAIM' && isFullyClaimed.value) || (!isClaiming.value && claimedHere.value)
+))
 const canUnlock = computed(() => status.value === 'CAN_UNLOCK')
-const canClaim = computed(() => status.value === 'CAN_CLAIM')
-const canViewDetails = computed(() => detail.value?.isSender === true ||
-  status.value === 'CLAIMED' || detail.value?.myAmount != null)
+const canClaim = computed(() => status.value === 'CAN_CLAIM' && !waitingForDraw.value)
 const canViewClaimDetails = computed(() => canClaim.value && detail.value?.isSender === true)
-const hasDetails = computed(() => canViewDetails.value && ['CLAIMED', 'FINISHED'].includes(status.value))
+const showOpenPacket = computed(() => isSpinning.value || canClaim.value || waitingForDraw.value || isDrawn.value)
+const drawStatus = computed(() => isDrawn.value ? '已开奖，请点击红包查看结果' : waitingForDraw.value ? '待揭晓' : '')
 const statusLabel = computed(() => ({
   WAITING_UNLOCK: '待发包人解锁', CAN_UNLOCK: '立即解锁', CAN_CLAIM: '抢红包',
-  CLAIMED: '查看领取详情', WAITING_DRAW: '已领满，等待开奖', FINISHED: '已完结',
+  CLAIMED: '待揭晓', WAITING_DRAW: '待揭晓', FINISHED: '已开奖',
   EXPIRED: '已过期，退款可能仍在处理中', PROCESSING: '领取处理中，请稍后刷新',
   UNAVAILABLE: '当前不可操作'
 })[status.value])
@@ -53,10 +59,9 @@ let debounceTimer: number | undefined
 let claimDebounceTimer: number | undefined
 let finishTimer: number | undefined
 let claimTimeout: number | undefined
-let claimLoadingToast: ReturnType<typeof showLoadingToast> | undefined
+let drawPollTimer: number | undefined
 let promptedWalletPackId: string | undefined
 let pageActive = false
-const handledShortcutPacks = new Set<string>()
 let entranceTimer: number | undefined
 let entranceFrame: number | undefined
 let entranceStartFrame: number | undefined
@@ -106,9 +111,11 @@ function restartEntrance() {
 function onPageVisible() {
   if (document.hidden) {
     telegramReadyForActivation = false
+    stopDrawPolling()
     return
   }
-  if (!document.hidden && pageActive && !showPassword.value && !isSpinning.value) restartEntrance()
+  if (pageActive && !showPassword.value && !isSpinning.value) restartEntrance()
+  refreshDrawStatus()
 }
 
 function onPageShow(event: PageTransitionEvent) {
@@ -117,6 +124,7 @@ function onPageShow(event: PageTransitionEvent) {
 
 function onTelegramActivated() {
   if (pageActive && !showPassword.value && !isSpinning.value) restartEntrance()
+  refreshDrawStatus()
 }
 
 function onTelegramDeactivated() {
@@ -140,12 +148,33 @@ function fail(message: string) {
   showFailToast({ message, duration: 2500, className: 'unlock-toast--error' })
 }
 
-async function loadDetail() {
+function stopDrawPolling() {
+  window.clearTimeout(drawPollTimer)
+  drawPollTimer = undefined
+}
+
+function canRefreshDrawStatus() {
+  return pageActive && route.name === 'home' && !document.hidden && waitingForDraw.value && !isClaiming.value
+}
+
+function refreshDrawStatus() {
+  if (canRefreshDrawStatus() && !detailController) void loadDetail({ silent: true })
+}
+
+async function loadDetail({ silent = false, showFeedback = true } = {}) {
+  stopDrawPolling()
   detailController?.abort()
   const controller = new AbortController()
   detailController = controller
-  initialLoading.value = true
-  loadError.value = ''
+  if (!silent) {
+    initialLoading.value = true
+    loadError.value = ''
+  }
+  let failed = false
+  const refreshTimeout = silent ? window.setTimeout(() => {
+    failed = true
+    controller.abort()
+  }, 12000) : undefined
   try {
     const initData = await waitTelegramInitData()
     if (controller.signal.aborted) return
@@ -153,7 +182,8 @@ async function loadDetail() {
     if (!packId) throw new Error('缺少红包 ID，请从红包入口重新进入')
     const result = await fetchPacketDetail(packId, initData, controller.signal)
     if (controller.signal.aborted) return
-    if (result.senderAvatarUrl) {
+    loadError.value = ''
+    if (!silent && result.senderAvatarUrl) {
       void preloadImage(result.senderAvatarUrl, 1200)
     }
     detail.value = unlockConfirmed.value && result.viewStatus === 'CAN_UNLOCK'
@@ -166,13 +196,7 @@ async function loadDetail() {
     }
     if (result.viewStatus !== 'CAN_UNLOCK') unlockConfirmed.value = false
     if (result.viewStatus !== 'CAN_UNLOCK') showPassword.value = false
-    const start = getPacketStart(route)
-    if (start?.destination === 'packet' && start.packId === packId && !handledShortcutPacks.has(packId) &&
-      (result.viewStatus === 'CLAIMED' || result.viewStatus === 'FINISHED' || result.claimed)) {
-      openDetails(true)
-      return
-    }
-    if (result.viewStatus === 'UNAVAILABLE' && !result.walletBound && promptedWalletPackId !== packId) {
+    if (!silent && showFeedback && result.viewStatus === 'UNAVAILABLE' && !result.walletBound && promptedWalletPackId !== packId) {
       promptedWalletPackId = packId
       void showConfirmDialog({
         title: '提示', message: '您暂未登录过钱包，请前往机器人注册！',
@@ -185,13 +209,22 @@ async function loadDetail() {
     }
   } catch (error) {
     if (controller.signal.aborted) return
+    failed = true
+    if (silent || !showFeedback) return
     const message = error instanceof Error ? error.message : '查询红包失败，请重试'
-    if (!unlockConfirmed.value || detail.value?.viewStatus !== 'CAN_CLAIM') loadError.value = message
+    if (!waitingForDraw.value && !isDrawn.value && (!unlockConfirmed.value || detail.value?.viewStatus !== 'CAN_CLAIM')) {
+      loadError.value = message
+    }
     fail(message)
   } finally {
+    window.clearTimeout(refreshTimeout)
     if (detailController === controller) {
-      initialLoading.value = false
       detailController = undefined
+      if (!silent) initialLoading.value = false
+      if (canRefreshDrawStatus()) {
+        const settling = status.value === 'WAITING_DRAW' || isFullyClaimed.value
+        drawPollTimer = window.setTimeout(refreshDrawStatus, !failed && settling ? 1500 : 5000)
+      }
     }
   }
 }
@@ -213,8 +246,6 @@ function stopClaim() {
   claimTimeout = undefined
   claimController?.abort()
   claimController = undefined
-  claimLoadingToast?.close()
-  claimLoadingToast = undefined
   isClaiming.value = false
   isSpinning.value = false
   spinFinished.value = false
@@ -246,6 +277,7 @@ onDeactivated(() => {
   telegramReadyForActivation = false
   entranceRun++
   clearEntranceTimers()
+  stopDrawPolling()
   detailController?.abort()
   stopUnlock()
   stopClaim()
@@ -258,6 +290,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pageshow', onPageShow)
   window.Telegram?.WebApp?.offEvent?.('activated', onTelegramActivated)
   window.Telegram?.WebApp?.offEvent?.('deactivated', onTelegramDeactivated)
+  stopDrawPolling()
   detailController?.abort()
   stopUnlock()
   stopClaim()
@@ -270,7 +303,7 @@ watch(() => getPacketId(route), (next, previous) => {
   canAnimateSwitch.value = false
   entranceAnimationEnabled.value = false
   entranceStarted.value = true
-  claimResult.value = null
+  claimedPackId.value = undefined
   unlockConfirmed.value = false
   showPassword.value = false
   if (pageActive) {
@@ -306,39 +339,37 @@ function handlePasswordComplete(pwd: string, googleCode?: string) {
   }, 300)
 }
 
-function openDetails(replace = false) {
+function openDetails() {
   const packId = getPacketId(route)
-  if (packId) handledShortcutPacks.add(packId)
+  if (!packId || detail.value?.packId !== packId || initialLoading.value || isClaiming.value || !(isDrawn.value || canViewClaimDetails.value)) return
   const state: Record<string, string> = {}
-  if (packId && (claimResult.value || detail.value?.claimed)) {
+  if (claimedHere.value || detail.value.claimed) {
     state.claimedPackId = packId
-    if (claimResult.value?.claimedCount) state.claimedCount = String(claimResult.value.claimedCount)
   }
-  if (packId && detail.value?.packId === packId) {
-    state.senderPackId = packId
-    state.senderNickname = detail.value.senderNickname || ''
-    state.senderAvatarUrl = detail.value.senderAvatarUrl || ''
-  }
-  if (claimResult.value?.receiveNo) state.claimReceiveNo = claimResult.value.receiveNo
-  const location = {
-    name: 'redpack',
-    query: packId ? { packId } : {},
-    state
-  }
-  if (replace) void router.replace(location)
-  else void router.push(location)
+  state.senderPackId = packId
+  state.senderNickname = detail.value.senderNickname || ''
+  state.senderAvatarUrl = detail.value.senderAvatarUrl || ''
+  void router.push({ name: 'redpack', query: { packId }, state })
+}
+
+function handlePacketClick() {
+  if (isDrawn.value) openDetails()
+  else openPacket()
 }
 
 function openPacket() {
   if (isSpinning.value || isClaiming.value || !canClaim.value || initialLoading.value) return
   const packId = getPacketId(route)
   const initData = getTelegramInitData()
-  if (!packId || !initData) { fail('红包信息缺失，请重新进入'); return }
+  if (!packId || !initData) {
+    claimError.value = '红包信息缺失，请重新进入'
+    return
+  }
   isSpinning.value = true
   isClaiming.value = true
   spinFinished.value = false
   claimError.value = null
-  claimResult.value = null
+  claimedPackId.value = undefined
   const controller = new AbortController()
   claimController = controller
   finishTimer = window.setTimeout(finishSpin, 1350)
@@ -356,32 +387,20 @@ function finishSpin() {
 }
 
 function settleClaim() {
-  if (!spinFinished.value) return
-  if (claimResult.value) {
-    claimLoadingToast?.close()
-    claimLoadingToast = undefined
-    isClaiming.value = false
-    if (detail.value) detail.value = { ...detail.value, viewStatus: 'CLAIMED', claimed: true, myAmount: null }
-    openDetails()
-  } else if (claimError.value) {
-    claimLoadingToast?.close()
-    claimLoadingToast = undefined
-    isClaiming.value = false
-    isSpinning.value = false
-    fail(claimError.value)
-    void loadDetail()
-  } else if (!claimLoadingToast) {
-    claimLoadingToast = showLoadingToast({ message: '领取中...', duration: 0, overlay: true, forbidClick: true })
-  }
+  if (!spinFinished.value || (!claimedHere.value && !claimError.value)) return
+  isClaiming.value = false
+  isSpinning.value = false
+  if (claimedHere.value) refreshDrawStatus()
+  else void loadDetail({ showFeedback: false })
 }
 
 async function submitClaim(packId: string, initData: string, controller: AbortController) {
   let timedOut = false
   claimTimeout = window.setTimeout(() => { timedOut = true; controller.abort() }, 12000)
   try {
-    const result = await claimPacket(packId, initData, controller.signal)
+    await claimPacket(packId, initData, controller.signal)
     if (claimController !== controller) return
-    claimResult.value = result.data
+    claimedPackId.value = packId
     settleClaim()
   } catch (error) {
     if (claimController !== controller) return
@@ -418,16 +437,28 @@ function dismissPasswordKeyboard(event: MouseEvent) {
         <Transition name="payment-background" :css="!unlockConfirmed"><div v-if="showPassword" class="payment-background" aria-hidden="true"></div></Transition>
         <div class="packet-body">
         <Transition :name="canAnimateSwitch ? 'packet-switch' : ''" mode="out-in">
-          <div v-if="!canClaim || loadError" key="locked" class="locked-content">
+          <div v-if="!showOpenPacket || loadError" key="locked" class="locked-content">
             <template v-if="detail || loadError">
               <div class="packet-content"><PacketSender :nickname="detail?.senderNickname" :avatar-url="detail?.senderAvatarUrl" /><p class="greeting">恭喜发财，大吉大利</p></div>
               <img v-if="!canUnlock || loadError" class="seal expired-seal" src="@/assets/nopack.png" alt="" />
               <button v-else-if="canUnlock" class="seal" :class="{ 'is-releasing': showPassword }" type="button" aria-label="解锁红包" :disabled="showPassword" @click.stop="showPassword = true"><img src="@/assets/jie.svg" alt="" /></button>
-              <button v-if="hasDetails && !loadError" class="packet-count packet-count-link" type="button" aria-label="查看领取详情" @click="openDetails()">{{ statusLabel }}<span v-if="status === 'CLAIMED'" class="details-chevron" aria-hidden="true"></span></button>
-              <p v-else class="packet-count" :class="{ 'is-hidden': showPassword }">{{ loadError ? '查询失败，请稍后重试' : canUnlock && detail ? (detail.amount !== null ? `${detail.totalCount}个红包共${detail.amount}U` : statusLabel) : statusLabel }}</p>
+              <p class="packet-count" :class="{ 'is-hidden': showPassword }">{{ loadError ? '查询失败，请稍后重试' : canUnlock && detail ? (detail.amount !== null ? `${detail.totalCount}个红包共${detail.amount}U` : statusLabel) : statusLabel }}</p>
             </template>
           </div>
-          <OpenRedPacket v-else key="claim" :spinning="isSpinning" :show-details-link="canViewClaimDetails" :sender-nickname="detail?.senderNickname" :sender-avatar-url="detail?.senderAvatarUrl" @open="openPacket" @details="openDetails()" @spin-complete="finishSpin" />
+          <OpenRedPacket
+            v-else
+            key="claim"
+            :spinning="isSpinning"
+            :disabled="initialLoading || (!canClaim && !isDrawn)"
+            :drawn="isDrawn"
+            :status-text="drawStatus || (!isClaiming ? claimError || '' : '')"
+            :show-details-link="canViewClaimDetails"
+            :sender-nickname="detail?.senderNickname"
+            :sender-avatar-url="detail?.senderAvatarUrl"
+            @open="handlePacketClick"
+            @details="openDetails"
+            @spin-complete="finishSpin"
+          />
         </Transition>
         </div>
         <Transition name="payment-controls" @after-enter="paymentForm?.focusInput()">
@@ -454,7 +485,7 @@ function dismissPasswordKeyboard(event: MouseEvent) {
 .locked-content { position:absolute; inset:0; z-index:1; }.packet-switch-enter-active { transition:opacity 280ms ease; }.packet-switch-leave-active { transition:opacity 180ms ease; }.packet-switch-enter-from,.packet-switch-leave-to { opacity:0; }
 .packet-content { position:absolute; top:16%; left:0; width:100%; text-align:center; }.greeting { margin:18px 0 0; font-size:clamp(18px,5.45vw,27px); font-weight:300; white-space:nowrap; }
 .seal { position:absolute; top:69.2%; left:50%; z-index:2; display:grid; place-items:center; width:min(33.1%,11.8dvh,96px); aspect-ratio:1; transform:translateX(-50%); padding:0; border:0; background:transparent; cursor:pointer; transition:transform 390ms ease,opacity 290ms ease; }.seal img { display:block; width:100%; height:100%; }.seal:active { transform:translateX(-50%) scale(.94); }.seal.is-releasing { transform:translate3d(-50%,112px,0) scale(.88); opacity:0; }.expired-seal { object-fit:contain; cursor:default; }
-.packet-count { position:absolute; bottom:4.4%; left:0; width:100%; margin:0; color:#ffe8bf; font-size:14px; font-weight:300; text-align:center; }.packet-count.is-hidden { opacity:0; }.packet-count-link { display:flex; align-items:center; justify-content:center; gap:4px; padding:0; border:0; background:transparent; cursor:pointer; }.details-chevron { width:8px; height:8px; border-top:1.5px solid currentColor; border-right:1.5px solid currentColor; transform:rotate(45deg); }
+.packet-count { position:absolute; bottom:4.4%; left:0; width:100%; margin:0; color:#ffe8bf; font-size:14px; font-weight:300; text-align:center; }.packet-count.is-hidden { opacity:0; }
 .close-button { width:37px; height:37px; margin-top:26px; padding:0; border:0; background:transparent; cursor:pointer; }.close-button img { display:block; width:100%; height:100%; }
 @media (prefers-reduced-motion:reduce) { .packet-layout-entered .packet { animation:none; opacity:1; transform:none; } .packet-switch-enter-active,.packet-switch-leave-active,.payment-background-enter-active,.payment-background-leave-active,.payment-controls-enter-active,.payment-controls-leave-active,.seal { transition:none; } }
 </style>

@@ -2,7 +2,15 @@
 import CoinSpin from './CoinSpin.vue'
 import PacketSender from './PacketSender.vue'
 
-defineProps<{ spinning: boolean; showDetailsLink: boolean; senderNickname?: string | null; senderAvatarUrl?: string | null }>()
+defineProps<{
+  spinning: boolean
+  disabled: boolean
+  drawn: boolean
+  statusText: string
+  showDetailsLink: boolean
+  senderNickname?: string | null
+  senderAvatarUrl?: string | null
+}>()
 
 const emit = defineEmits<{
   open: []
@@ -18,12 +26,13 @@ const emit = defineEmits<{
       <p class="greeting">恭喜发财，大吉大利</p>
     </div>
 
-    <button class="open-button" :class="{ 'is-spinning': spinning }" type="button" aria-label="打开红包" :disabled="spinning" @click="emit('open')">
+    <button class="open-button" :class="{ 'is-spinning': spinning }" type="button" :aria-label="drawn ? '查看领取详情' : '打开红包'" :disabled="disabled || spinning" @click="emit('open')">
       <CoinSpin v-if="spinning" @complete="emit('spinComplete')" />
       <img v-else src="@/assets/open.svg" alt="" />
     </button>
 
-    <button v-if="showDetailsLink" class="details-link" type="button" :disabled="spinning" @click="emit('details')">
+    <p v-if="statusText" class="draw-status" role="status">{{ statusText }}</p>
+    <button v-else-if="showDetailsLink" class="details-link" type="button" :disabled="disabled || spinning" @click="emit('details')">
       查看领取详情<span aria-hidden="true" class="chevron"></span>
     </button>
   </div>
@@ -76,9 +85,10 @@ const emit = defineEmits<{
 }
 
 .open-button:disabled { cursor: default; }
+.open-button:disabled:not(.is-spinning) { opacity: 0.65; }
 .open-button:disabled:active { transform: translateX(-50%); }
 
-.details-link {
+.details-link, .draw-status {
   position: absolute;
   bottom: 4.2%;
   left: 50%;
@@ -94,6 +104,13 @@ const emit = defineEmits<{
   font-weight: 300;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.draw-status {
+  width: 100%;
+  justify-content: center;
+  margin: 0;
+  cursor: default;
 }
 
 .details-link:disabled { opacity: 0.7; cursor: default; }
