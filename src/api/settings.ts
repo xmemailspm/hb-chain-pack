@@ -18,6 +18,8 @@ export type GroupSettings = {
   timing?: { delayMs: ClaimDelay; priority: number; protectMs: number; min: number; max: number }
   canEnable: boolean
   enabled: number
+  minAmount?: string
+  maxAmount?: string
   profit: string
   loss: string
   net: string
@@ -101,6 +103,8 @@ export async function fetchSettings(context: SettingsContext, signal?: AbortSign
       } : undefined,
       canEnable: group.canEnable === true,
       enabled: flag(group.enabled),
+      minAmount: typeof group.minAmount === 'string' ? group.minAmount : undefined,
+      maxAmount: typeof group.maxAmount === 'string' ? group.maxAmount : undefined,
       profit: text(group.profit, '0'),
       loss: text(group.loss, '0'),
       net: text(group.net, '0'),
@@ -117,7 +121,7 @@ export async function updateNotify(context: SettingsContext, values: Partial<Not
   }
 }
 
-export async function updateAuto(context: SettingsContext, values: { enabled: 1; delayMs?: ClaimDelay; profit: string; loss: string; version: string } | { enabled: 0 }, signal?: AbortSignal): Promise<Record<string, unknown>> {
+export async function updateAuto(context: SettingsContext, values: { enabled: 1; delayMs?: ClaimDelay; minAmount?: string; maxAmount?: string; profit: string; loss: string; version: string } | { enabled: 0 }, signal?: AbortSignal): Promise<Record<string, unknown>> {
   if (values.enabled && 'delayMs' in values && !isDelay(values.delayMs)) throw new SettingsApiError('请选择有效的抢包时机', 400)
   return request('/app/hbjl/settings/update', { ...common(context), type: 'auto', ...values }, signal)
 }

@@ -13,6 +13,8 @@ const settings = ref<SettingsData | null>(null)
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
+const minAmount = ref('')
+const maxAmount = ref('')
 const profit = ref('0')
 const loss = ref('0')
 const useSystem = ref(true)
@@ -36,7 +38,21 @@ const systemRule = computed(() => {
   return mode + ' · ' + protection + ' · 系统延迟 ' + range + ' 秒'
 })
 const isOwner = computed(() => settings.value?.isOwner === true)
-const canSaveAuto = computed(() => group.value?.canEnable === true && /^\d+(?:\.\d{1,8})?$/.test(profit.value) && /^\d+(?:\.\d{1,8})?$/.test(loss.value))
+// 旧服务不回传范围，不能让玩家误以为已启用筛选。
+const supportsRange = computed(() => group.value?.minAmount !== undefined && group.value?.maxAmount !== undefined)
+const rangeError = computed(() => {
+  if (useSystem.value || !supportsRange.value) return ''
+  const min = minAmount.value
+  const max = maxAmount.value
+  if ([min, max].some(v => v && !/^(0|[1-9]\d{0,11})(\.\d{1,8})?$/.test(v))) return '请输入非负金额，最多 12 位整数、8 位小数'
+  // 按固定精度比较，避免浮点数舍入导致边界误判。
+  const key = (v: string) => {
+    const [whole, fraction = ''] = v.split('.')
+    return whole.padStart(12, '0') + fraction.padEnd(8, '0')
+  }
+  return min && max && key(min) > key(max) ? '最低金额不能大于最高金额' : ''
+})
+const canSaveAuto = computed(() => !rangeError.value && group.value?.canEnable === true && /^\d+(?:\.\d{1,8})?$/.test(profit.value) && /^\d+(?:\.\d{1,8})?$/.test(loss.value))
 const netLabel = computed(() => {
   const value = group.value?.net || '0'
   return value.startsWith('-') ? value : `+${value}`
@@ -47,6 +63,8 @@ function syncForm() {
   const ms = rules.value?.delayMs
   useSystem.value = ms == null
   preset.value = ms ?? 0
+  minAmount.value = group.value.minAmount ?? ''
+  maxAmount.value = group.value.maxAmount ?? ''
   profit.value = group.value.profit
   loss.value = group.value.loss
   autoChoice.value = group.value.enabled === 1 ? 'enabled' : 'disabled'
@@ -110,7 +128,9 @@ async function saveAuto() {
   try {
     const initData = await waitTelegramInitData()
     await updateAuto({ ...context.value, initData }, {
-      enabled: 1, ...(rules.value ? { delayMs: useSystem.value ? null : preset.value } : {}), profit: profit.value, loss: loss.value, version: settings.value.group.version
+      enabled: 1, ...(rules.value ? { delayMs: useSystem.value ? null : preset.value } : {}),
+      ...(!useSystem.value && supportsRange.value ? { minAmount: minAmount.value, maxAmount: maxAmount.value } : {}),
+      profit: profit.value, loss: loss.value, version: settings.value.group.version
     })
     showSuccessToast('自动抢包设置已更新')
     await load()
@@ -178,6 +198,13 @@ onBeforeUnmount(() => controller?.abort())
                 <button v-for="item in options" :key="item.ms" type="button" :disabled="saving" :aria-pressed="preset === item.ms" @click="preset = item.ms">{{ item.label }}</button>
               </div>
               <small>{{ preset ? '延迟 ' + preset / 1000 + ' 秒参与' : '立即参与' }}，不受手动保护期影响。</small>
+              <div class="fields">
+                <label>最低金额 <span>U</span><input v-model.trim="minAmount" :disabled="!supportsRange || saving" type="text" inputmode="decimal" placeholder="不限" /></label>
+                <label>最高金额 <span>U</span><input v-model.trim="maxAmount" :disabled="!supportsRange || saving" type="text" inputmode="decimal" placeholder="不限" /></label>
+              </div>
+              <small v-if="!supportsRange">当前服务暂不支持金额范围</small>
+              <small v-else-if="rangeError" role="alert" class="negative">{{ rangeError }}</small>
+              <small v-else>按红包总额筛选，含上下限，留空不限。</small>
             </template>
           </div>
           <div class="fields"><label>止盈 <span>U</span><input v-model.trim="profit" type="text" inputmode="decimal" /></label><label>止损 <span>U</span><input v-model.trim="loss" type="text" inputmode="decimal" /></label></div><button class="primary-button" type="button" :disabled="saving || !canSaveAuto" @click="saveAuto">开启并保存当前策略</button></div><p v-else class="muted condition">当前不满足开启自动抢包的条件，可停止已有策略。</p>
