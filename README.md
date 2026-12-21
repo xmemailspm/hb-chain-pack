@@ -49,7 +49,7 @@ Telegram 快捷入口 `startapp=hbjl_records_123` 会进入 `/#/redpack?packId=1
 
 开发和生产构建分别从 `.env.development`、`.env.production` 中读取 `VITE_GLOBAL_API_URL`，当前均为 `https://hbbootapi.fina.icu`。前端直接请求 `${VITE_GLOBAL_API_URL}/app/hbjl/unlock`，不使用 Vite 代理。修改环境变量后需要重新启动开发服务器或重新构建。跨域请求需要接口服务允许实际页面来源；当前接口对本地 `http://127.0.0.1:4323` 的预检请求返回 403。
 
-点击「开」时，页面播放金币动画，同时请求 `POST /app/hbjl/claim`，请求体为 `packId` 和原始 `Telegram.WebApp.initData`。领取成功后留在红包封面并查询开奖状态，待开奖时底部显示「待揭晓」。服务端确认开奖后，底部显示「已开奖，请点击红包查看结果」，点击红包才进入领取详情。领取失败时刷新红包状态，仍可领取时允许重试。真实领取需要服务端开放该接口并允许页面来源。
+点击「开」时，页面播放金币动画，同时请求 `POST /app/hbjl/claim`，请求体为 `packId` 和原始 `Telegram.WebApp.initData`。红包封面会定期刷新领取状态。本人已领取或红包已领满且仍在结算时，底部显示「待揭晓」，金币变灰且不可点击。开奖后，底部显示「已开奖，请点击查看红包结果」，点击金币会播放动画并进入领取详情。领取失败时刷新红包状态，仍可领取时允许重试。真实领取需要服务端开放该接口并允许页面来源。
 
 ## 排行榜接口
 

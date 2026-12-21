@@ -5,8 +5,9 @@ import PacketSender from './PacketSender.vue'
 defineProps<{
   spinning: boolean
   disabled: boolean
-  drawn: boolean
+  actionLabel: string
   statusText: string
+  drawn: boolean
   showDetailsLink: boolean
   senderNickname?: string | null
   senderAvatarUrl?: string | null
@@ -26,12 +27,15 @@ const emit = defineEmits<{
       <p class="greeting">恭喜发财，大吉大利</p>
     </div>
 
-    <button class="open-button" :class="{ 'is-spinning': spinning }" type="button" :aria-label="drawn ? '查看领取详情' : '打开红包'" :disabled="disabled || spinning" @click="emit('open')">
+    <button class="open-button" :class="{ 'is-spinning': spinning }" type="button" :aria-label="actionLabel" :disabled="disabled || spinning" @click="emit('open')">
       <CoinSpin v-if="spinning" @complete="emit('spinComplete')" />
       <img v-else src="@/assets/open.svg" alt="" />
     </button>
 
-    <p v-if="statusText" class="draw-status" role="status">{{ statusText }}</p>
+    <p v-if="statusText" class="draw-status" role="status">
+      <button v-if="drawn" class="result-link" type="button" :disabled="disabled || spinning" @click="emit('open')">{{ statusText }}</button>
+      <template v-else>{{ statusText }}</template>
+    </p>
     <button v-else-if="showDetailsLink" class="details-link" type="button" :disabled="disabled || spinning" @click="emit('details')">
       查看领取详情<span aria-hidden="true" class="chevron"></span>
     </button>
@@ -85,7 +89,7 @@ const emit = defineEmits<{
 }
 
 .open-button:disabled { cursor: default; }
-.open-button:disabled:not(.is-spinning) { opacity: 0.65; }
+.open-button:disabled:not(.is-spinning) { opacity: 0.65; filter: grayscale(1); }
 .open-button:disabled:active { transform: translateX(-50%); }
 
 .details-link, .draw-status {
@@ -113,6 +117,16 @@ const emit = defineEmits<{
   cursor: default;
 }
 
+.result-link {
+  padding: 0 8px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.result-link:disabled { cursor: default; }
 .details-link:disabled { opacity: 0.7; cursor: default; }
 
 .chevron {

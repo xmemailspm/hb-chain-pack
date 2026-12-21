@@ -29,6 +29,7 @@ const isSpinning = ref(false)
 const isClaiming = ref(false)
 const spinFinished = ref(false)
 const claimedPackId = ref<string>()
+const allClaimsTaken = ref(false)
 const claimError = ref<string | null>(null)
 const unlockConfirmed = ref(false)
 const paymentForm = ref<InstanceType<typeof PaymentPassword> | null>(null)
@@ -36,15 +37,22 @@ const status = computed<PacketViewStatus>(() => detail.value?.viewStatus || 'UNA
 const claimedHere = computed(() => Boolean(claimedPackId.value && claimedPackId.value === getPacketId(route)))
 const isDrawn = computed(() => status.value === 'FINISHED')
 const isFullyClaimed = computed(() => Boolean(detail.value && detail.value.totalCount > 0 && detail.value.claimedCount >= detail.value.totalCount))
+const hasClaimed = computed(() => detail.value?.claimed === true || (!isClaiming.value && claimedHere.value))
 const waitingForDraw = computed(() => !isDrawn.value && status.value !== 'EXPIRED' && (
-  status.value === 'WAITING_DRAW' || detail.value?.claimed === true ||
-  (status.value === 'CAN_CLAIM' && isFullyClaimed.value) || (!isClaiming.value && claimedHere.value)
+  allClaimsTaken.value || hasClaimed.value
 ))
 const canUnlock = computed(() => status.value === 'CAN_UNLOCK')
 const canClaim = computed(() => status.value === 'CAN_CLAIM' && !waitingForDraw.value)
 const canViewClaimDetails = computed(() => canClaim.value && detail.value?.isSender === true)
 const showOpenPacket = computed(() => isSpinning.value || canClaim.value || waitingForDraw.value || isDrawn.value)
-const drawStatus = computed(() => isDrawn.value ? '已开奖，请点击红包查看结果' : waitingForDraw.value ? '待揭晓' : '')
+const drawStatus = computed(() => {
+  if (isDrawn.value) return '已开奖，请点击查看红包结果'
+  return waitingForDraw.value ? '待揭晓' : ''
+})
+const packetActionLabel = computed(() => {
+  if (isDrawn.value) return '查看领取详情'
+  return waitingForDraw.value ? '待揭晓' : '打开红包'
+})
 const statusLabel = computed(() => ({
   WAITING_UNLOCK: '待发包人解锁', CAN_UNLOCK: '立即解锁', CAN_CLAIM: '抢红包',
   CLAIMED: '待揭晓', WAITING_DRAW: '待揭晓', FINISHED: '已开奖',
@@ -59,7 +67,7 @@ let debounceTimer: number | undefined
 let claimDebounceTimer: number | undefined
 let finishTimer: number | undefined
 let claimTimeout: number | undefined
-let drawPollTimer: number | undefined
+let packetPollTimer: number | undefined
 let promptedWalletPackId: string | undefined
 let pageActive = false
 let entranceTimer: number | undefined
@@ -111,11 +119,11 @@ function restartEntrance() {
 function onPageVisible() {
   if (document.hidden) {
     telegramReadyForActivation = false
-    stopDrawPolling()
+    stopPacketPolling()
     return
   }
   if (pageActive && !showPassword.value && !isSpinning.value) restartEntrance()
-  refreshDrawStatus()
+  refreshPacketStatus()
 }
 
 function onPageShow(event: PageTransitionEvent) {
@@ -124,7 +132,7 @@ function onPageShow(event: PageTransitionEvent) {
 
 function onTelegramActivated() {
   if (pageActive && !showPassword.value && !isSpinning.value) restartEntrance()
-  refreshDrawStatus()
+  refreshPacketStatus()
 }
 
 function onTelegramDeactivated() {
@@ -148,21 +156,21 @@ function fail(message: string) {
   showFailToast({ message, duration: 2500, className: 'unlock-toast--error' })
 }
 
-function stopDrawPolling() {
-  window.clearTimeout(drawPollTimer)
-  drawPollTimer = undefined
+function stopPacketPolling() {
+  window.clearTimeout(packetPollTimer)
+  packetPollTimer = undefined
 }
 
-function canRefreshDrawStatus() {
-  return pageActive && route.name === 'home' && !document.hidden && waitingForDraw.value && !isClaiming.value
+function canRefreshPacketStatus() {
+  return pageActive && route.name === 'home' && !document.hidden && !isClaiming.value && (canClaim.value || waitingForDraw.value)
 }
 
-function refreshDrawStatus() {
-  if (canRefreshDrawStatus() && !detailController) void loadDetail({ silent: true })
+function refreshPacketStatus() {
+  if (canRefreshPacketStatus() && !detailController) void loadDetail({ silent: true })
 }
 
 async function loadDetail({ silent = false, showFeedback = true } = {}) {
-  stopDrawPolling()
+  stopPacketPolling()
   detailController?.abort()
   const controller = new AbortController()
   detailController = controller
@@ -189,6 +197,10 @@ async function loadDetail({ silent = false, showFeedback = true } = {}) {
     detail.value = unlockConfirmed.value && result.viewStatus === 'CAN_UNLOCK'
       ? { ...result, viewStatus: 'CAN_CLAIM' }
       : result
+    if (status.value === 'WAITING_DRAW' ||
+      ((status.value === 'CAN_CLAIM' || status.value === 'PROCESSING') && isFullyClaimed.value)) {
+      allClaimsTaken.value = true
+    }
     if (!canAnimateSwitch.value) {
       await nextTick()
       if (controller.signal.aborted) return
@@ -221,9 +233,9 @@ async function loadDetail({ silent = false, showFeedback = true } = {}) {
     if (detailController === controller) {
       detailController = undefined
       if (!silent) initialLoading.value = false
-      if (canRefreshDrawStatus()) {
-        const settling = status.value === 'WAITING_DRAW' || isFullyClaimed.value
-        drawPollTimer = window.setTimeout(refreshDrawStatus, !failed && settling ? 1500 : 5000)
+      if (canRefreshPacketStatus()) {
+        const delay = canClaim.value ? 2500 : allClaimsTaken.value ? 1500 : 5000
+        packetPollTimer = window.setTimeout(refreshPacketStatus, failed ? 5000 : delay)
       }
     }
   }
@@ -254,6 +266,7 @@ function stopClaim() {
 
 onActivated(() => {
   pageActive = true
+  allClaimsTaken.value = false
   telegramReadyForActivation = false
   const skipEntrance = window.history.state?.skipPacketEntrance === true
   if (skipEntrance) {
@@ -277,7 +290,7 @@ onDeactivated(() => {
   telegramReadyForActivation = false
   entranceRun++
   clearEntranceTimers()
-  stopDrawPolling()
+  stopPacketPolling()
   detailController?.abort()
   stopUnlock()
   stopClaim()
@@ -290,7 +303,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pageshow', onPageShow)
   window.Telegram?.WebApp?.offEvent?.('activated', onTelegramActivated)
   window.Telegram?.WebApp?.offEvent?.('deactivated', onTelegramDeactivated)
-  stopDrawPolling()
+  stopPacketPolling()
   detailController?.abort()
   stopUnlock()
   stopClaim()
@@ -300,6 +313,7 @@ watch(() => getPacketId(route), (next, previous) => {
   stopUnlock()
   stopClaim()
   detail.value = null
+  allClaimsTaken.value = false
   canAnimateSwitch.value = false
   entranceAnimationEnabled.value = false
   entranceStarted.value = true
@@ -373,6 +387,8 @@ function openPacket() {
     return
   }
   isClaiming.value = true
+  stopPacketPolling()
+  detailController?.abort()
   startSpin()
   claimError.value = null
   claimedPackId.value = undefined
@@ -400,8 +416,12 @@ function settleClaim() {
   if (!spinFinished.value || (!claimedHere.value && !claimError.value)) return
   isClaiming.value = false
   isSpinning.value = false
-  if (claimedHere.value) refreshDrawStatus()
-  else void loadDetail({ showFeedback: false })
+  if (claimedHere.value) {
+    refreshPacketStatus()
+  } else {
+    if (claimError.value === '红包已领取完' || claimError.value === '红包已领完') allClaimsTaken.value = true
+    void loadDetail({ showFeedback: false })
+  }
 }
 
 async function submitClaim(packId: string, initData: string, controller: AbortController) {
@@ -461,8 +481,9 @@ function dismissPasswordKeyboard(event: MouseEvent) {
             key="claim"
             :spinning="isSpinning"
             :disabled="initialLoading || (!canClaim && !isDrawn)"
+            :action-label="packetActionLabel"
+            :status-text="drawStatus || (!isClaiming && !initialLoading ? claimError || '' : '')"
             :drawn="isDrawn"
-            :status-text="drawStatus || (!isClaiming ? claimError || '' : '')"
             :show-details-link="canViewClaimDetails"
             :sender-nickname="detail?.senderNickname"
             :sender-avatar-url="detail?.senderAvatarUrl"
