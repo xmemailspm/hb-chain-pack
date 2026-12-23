@@ -1,22 +1,46 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Popup } from 'vant'
+import { Popup, showFailToast } from 'vant'
 import fallback from '@/assets/xlogo.jpg'
-import { sampleProfiles, splitExample } from './rankExample'
+import { fetchRank, type PreviewProfile } from '@/api/rank'
+import { waitTelegramInitData } from '@/utils/telegramInitData'
+import { splitExample } from './rankExample'
 
-// ratio 为后台指定示例比例；initial 只决定打开时默认页签，不加载真人成绩。
-const props = defineProps<{ ratio: number; initial: 'PROFIT' | 'CLAIM_COUNT' }>()
+// entryGroupId 仅用于验签；initial 只决定打开时默认页签，不加载真人成绩。
+const props = defineProps<{ entryGroupId: string; initial: 'PROFIT' | 'CLAIM_COUNT' }>()
 const visible = ref(false)
 const clicks = ref(false)
-const profiles = ref(sampleProfiles())
+const profiles = ref<PreviewProfile[]>([])
+const ratio = ref(0)
+const loading = ref(false)
+
+/** 只向接龙接口请求三组测试资料，旧服务未支持或开关已关闭时不展示旧样例。 */
+async function refreshProfiles() {
+  if (loading.value) return
+  loading.value = true
+  try {
+    const result = await fetchRank({
+      groupId: '0', entryGroupId: props.entryGroupId, type: 'PREVIEW', initData: await waitTelegramInitData()
+    })
+    if (result.previewRatio === null || result.previewProfiles.length !== 3) throw new Error('模拟预览暂不可用')
+    profiles.value = result.previewProfiles
+    ratio.value = result.previewRatio
+    visible.value = true
+  } catch (error) {
+    visible.value = false
+    showFailToast(error instanceof Error ? error.message : '模拟资料加载失败')
+  } finally {
+    loading.value = false
+  }
+}
 
 /** 在独立弹窗展示三名示例用户，两个页签共用同组资料。 */
 function open() {
   clicks.value = props.initial === 'CLAIM_COUNT'
-  visible.value = true
+  void refreshProfiles()
 }
 const rows = computed(() => {
-  const total = Math.round(props.ratio * (clicks.value ? 10000 : 2000000))
+  const total = Math.round(ratio.value * (clicks.value ? 10000 : 2000000))
   const parts = splitExample(total)
   return profiles.value.map((profile, index) => ({
     ...profile, value: clicks.value ? parts[index] + ' 次' : (parts[index] / 100).toFixed(2) + ' U'
@@ -25,7 +49,7 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <button class="demo-link" type="button" @click="open">查看模拟榜 · 非真实数据</button>
+  <button class="demo-link" type="button" :disabled="loading" @click="open">查看模拟榜 · 非真实数据</button>
   <Popup v-model:show="visible" position="bottom" round closeable safe-area-inset-bottom teleport="body">
     <section class="demo-panel">
       <h3>所有群 · 模拟预览</h3>
@@ -38,7 +62,10 @@ const rows = computed(() => {
         <img :src="row.avatar" referrerpolicy="no-referrer" loading="lazy" alt="" @error="($event.target as HTMLImageElement).src = fallback" />
         {{ row.name }} <strong>{{ row.value }}</strong>
       </div>
-      <button type="button" @click="profiles = sampleProfiles()">换一组测试账号</button>
+      <button type="button" :disabled="loading" @click="refreshProfiles">换一组测试账号</button>
+      <p>图片：Lorem Picsum · Twemoji © Twitter 及贡献者
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
+      </p>
     </section>
   </Popup>
 </template>

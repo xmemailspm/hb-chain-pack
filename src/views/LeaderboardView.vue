@@ -334,7 +334,7 @@ watch(() => route.query.groupId, (value, previous) => {
         <button v-for="board in boards" :key="board.id" class="board-tab" :class="{ active: activeBoard === board.id }" type="button" role="tab" :aria-selected="activeBoard === board.id" @click="selectBoard(board.id)">{{ board.label }}</button>
       </div>
       <RankPreview v-if="selectedGroupId === '0' && activeBoard !== 'LOSS' && previewRatio !== null"
-        :ratio="previewRatio" :initial="activeBoard" />
+        :entry-group-id="entryGroupId" :initial="activeBoard" />
       <div ref="boardScroll" class="board-scroll" role="tabpanel" tabindex="0" @scroll.passive="maybeLoadMore">
         <PullRefresh v-model="refreshing" @refresh="() => loadFirstPage()">
           <ol class="rank-list">
