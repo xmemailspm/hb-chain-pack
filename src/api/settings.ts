@@ -9,7 +9,14 @@ export type ClaimDelay = number | null
 function isDelay(value: unknown): value is ClaimDelay {
   return value === null || (typeof value === 'number' && value >= 0 && value <= 30000 && value % 1000 === 0)
 }
+/** 本群开奖前本人金额：-1 跟随系统，1 显示，0 隐藏。 */
+export type ClaimVisibility = -1 | 0 | 1
+function isVisibility(value: unknown): value is ClaimVisibility {
+  return value === -1 || value === 0 || value === 1
+}
 export type GroupSettings = {
+  /** 后端未授权或旧服务不支持时缺省，不展示操作入口。 */
+  claimVisibility?: ClaimVisibility
   groupId: string
   groupName: string
   canSync: boolean
@@ -95,6 +102,7 @@ export async function fetchSettings(context: SettingsContext, signal?: AbortSign
       groupId,
       groupName: text(group.groupName, groupId),
       canSync: group.canSync === true,
+      ...(isVisibility(group.claimVisibility) ? { claimVisibility: group.claimVisibility } : {}),
       ...(group.sync === undefined ? {} : { sync: flag(group.sync) }),
       timing: typeof group.minDelayMs === 'number' ? {
         delayMs: isDelay(group.delayMs) ? group.delayMs : null,
@@ -133,4 +141,11 @@ export async function stopAllAuto(context: SettingsContext, signal?: AbortSignal
 export async function updateGroupSync(context: SettingsContext, sync: 0 | 1, signal?: AbortSignal): Promise<{ sync: number }> {
   const data = await request<Record<string, unknown>>('/app/hbjl/settings/group', { ...common(context), sync }, signal)
   return { sync: flag(data.sync, sync) }
+}
+
+/** 只提交群金额设置，不携带同步开关或客户端声明的权限。 */
+export async function updateVisibility(context: SettingsContext, claimVisibility: ClaimVisibility): Promise<ClaimVisibility> {
+  const result = await request<Record<string, unknown>>('/app/hbjl/settings/group', { ...common(context), claimVisibility })
+  if (result.claimVisibility !== claimVisibility) throw new SettingsApiError('设置未确认，请刷新后重试', 400)
+  return claimVisibility
 }

@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
 import 'vant/es/dialog/style'
 import 'vant/es/toast/style'
-import { fetchSettings, stopAllAuto, updateAuto, updateGroupSync, updateNotify, type ClaimDelay, type NotifySettings, type SettingsContext, type SettingsData } from '@/api/settings'
+import { updateVisibility, type ClaimVisibility, fetchSettings, stopAllAuto, updateAuto, updateGroupSync, updateNotify, type ClaimDelay, type NotifySettings, type SettingsContext, type SettingsData } from '@/api/settings'
 import { getSettingsStart } from '@/utils/packetId'
 import { getTelegramInitData, waitTelegramInitData } from '@/utils/telegramInitData'
 
@@ -112,6 +112,24 @@ async function saveNotify(key: keyof NotifySettings, value: boolean) {
     message(cause, '通知设置保存失败')
   } finally { saving.value = false }
 }
+const visibilityModes = [{ value: -1, label: '跟随系统' }, { value: 1, label: '显示' }, { value: 0, label: '隐藏' }] as const
+
+/** 使用当前已加载群的授权状态，等待保存成功再更新；切群后的旧响应不覆盖新群。 */
+async function saveVisibility(value: ClaimVisibility) {
+  const current = group.value
+  const target = context.value
+  if (!current || current.claimVisibility === undefined || current.claimVisibility === value ||
+      current.groupId !== target.groupId || saving.value) return
+  saving.value = true
+  try {
+    const result = await updateVisibility({ ...target, initData: await waitTelegramInitData() }, value)
+    if (group.value !== current) return
+    current.claimVisibility = result
+    showSuccessToast('本群金额显示设置已更新')
+  } catch (cause) {
+    message(cause, '本群金额显示设置保存失败')
+  } finally { saving.value = false }
+}
 async function saveSync(value: boolean) {
   if (!settings.value?.group.canSync || saving.value) return
   const old = settings.value.group.sync
@@ -186,6 +204,14 @@ onBeforeUnmount(() => controller?.abort())
         ><span>{{ item.title }}</span><span class="notify-toggle"><input type="checkbox" :checked="settings.notify[item.key as keyof NotifySettings] === 1" :disabled="saving" :aria-label="item.title" @change="saveNotify(item.key as keyof NotifySettings, ($event.target as HTMLInputElement).checked)" /><i aria-hidden="true" /></span></label>
       </div></section>
       <section class="section"><div class="section-heading"><span>02</span><h2>官方群同步</h2><small>修改后影响整个群</small></div><div class="card setting-line"><div><strong>同步到官方群</strong><p v-if="!group?.canSync" class="muted">当前没有修改权限</p></div><label v-if="group?.canSync" class="switch"><input type="checkbox" :checked="group.sync === 1" :disabled="saving" @change="saveSync(($event.target as HTMLInputElement).checked)" /><i /></label></div></section>
+      <section v-if="group?.claimVisibility !== undefined" class="section card timing">
+        <strong>本群金额显示（仅本人）</strong>
+        <div class="presets" role="group" aria-label="本群金额显示">
+          <button v-for="mode in visibilityModes" :key="mode.value" type="button" :disabled="saving"
+            :aria-pressed="group.claimVisibility === mode.value" @click="saveVisibility(mode.value)">{{ mode.label }}</button>
+        </div>
+        <small>设置本群成员开奖前能否查看自己的领取金额。其他人的金额开奖后才显示。</small>
+      </section>
       <section class="section"><div class="section-heading"><span>03</span><h2>自动抢包</h2><small>只影响本人在当前群的策略</small></div><div class="card">
         <div class="status-line"><span>当前状态</span><strong :class="{ active: group?.enabled === 1 }">{{ group?.enabled === 1 ? '运行中' : '已停止' }}</strong></div>
         <div class="metrics"><div><span>本轮净盈亏</span><strong :class="{ negative: netLabel.startsWith('-') }">{{ netLabel }} U</strong></div><div><span>止盈 / 止损</span><strong>{{ group?.profit }} / {{ group?.loss }} U</strong></div></div>
