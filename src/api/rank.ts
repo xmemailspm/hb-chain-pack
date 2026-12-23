@@ -19,13 +19,7 @@ export type RankStats = {
   rebateAmount: string
   groupCommissionAmount: string
 }
-/** 后端提供的独立模拟资料；name 含测试标识，avatar 为 HTTPS 地址。 */
-export type PreviewProfile = { name: string; avatar: string }
 export type RankData = {
-  /** 仅预览请求返回三组资料，不能合入真实 items。 */
-  previewProfiles: PreviewProfile[]
-  /** 独立预览比例；旧接口、单群、关闭及亏损榜均为空。 */
-  previewRatio: number | null
   group: RankGroup
   groups: RankGroup[]
   nextGroupCursor: string | null
@@ -41,7 +35,7 @@ export type RankRequest = {
   groupId: string
   initData: string
   date?: string
-  type?: RankType | 'PREVIEW'
+  type?: RankType
   cursor?: string
   groupCursor?: string
 }
@@ -70,7 +64,10 @@ export async function fetchRank(payload: RankRequest, signal?: AbortSignal): Pro
     response = await apiFetch(`${apiBaseUrl}/app/hbjl/rank`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      // 测试站显式声明可显示模拟榜；单群、亏损、群选择器和生产请求不变。
+      body: JSON.stringify(import.meta.env.MODE === 'development' && payload.groupId === '0' &&
+        !payload.groupCursor && (payload.type === 'PROFIT' || payload.type === 'CLAIM_COUNT')
+        ? { ...payload, type: 'SIM_' + payload.type } : payload),
       signal
     })
   } catch (error) {
@@ -95,13 +92,6 @@ export async function fetchRank(payload: RankRequest, signal?: AbortSignal): Pro
   const stats = (data.myStats || {}) as Record<string, unknown>
   const type = data.type
   return {
-    previewProfiles: payload.type === 'PREVIEW' && group.groupId === '0' && Array.isArray(data.previewProfiles)
-      ? data.previewProfiles.filter((row): row is PreviewProfile =>
-        typeof row?.name === 'string' && row.name.startsWith('测试·') &&
-        typeof row.avatar === 'string' && row.avatar.startsWith('https://'))
-      : [],
-    previewRatio: group.groupId === '0' && typeof data.previewRatio === 'string' &&
-      /^(0([.][0-9]{1,6})?|1([.]0{1,6})?)$/.test(data.previewRatio) ? Number(data.previewRatio) : null,
     group,
     groups: Array.isArray(data.groups) ? data.groups.map(groupValue).filter((item): item is RankGroup => item !== null) : [],
     nextGroupCursor: textValue(data.nextGroupCursor) || null,

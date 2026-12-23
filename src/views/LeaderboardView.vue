@@ -8,7 +8,6 @@ import 'vant/es/date-picker/style'
 import 'vant/es/loading/style'
 import 'vant/es/pull-refresh/style'
 import 'vant/es/toast/style'
-import RankPreview from './RankPreview.vue'
 import defaultAvatar from '@/assets/xlogo.jpg'
 import { fetchRank, RankApiError, type RankGroup, type RankItem, type RankStats, type RankType } from '@/api/rank'
 import { getRankGroupId } from '@/utils/packetId'
@@ -29,8 +28,6 @@ const selectedGroupName = ref('所有群')
 const selectedDate = ref('')
 const groups = ref<RankGroup[]>([])
 const groupCursor = ref<string | null>(null)
-// 预览不写入真实榜单数组；重新加载时先撤下旧入口。
-const previewRatio = ref<number | null>(null)
 const items = ref<RankItem[]>([])
 const cursor = ref<string | null>(null)
 const emptyStats: RankStats = { sendCount: 0, sendAmount: '0', claimCount: 0, receivedAmount: '0', rebateAmount: '0', groupCommissionAmount: '0' }
@@ -119,7 +116,6 @@ async function loadFirstPage(recoveringCursor = false) {
   groupController?.abort()
   const current = new AbortController()
   controller = current
-  previewRatio.value = null
   items.value = []
   cursor.value = null
   stats.value = { ...emptyStats }
@@ -143,7 +139,6 @@ async function loadFirstPage(recoveringCursor = false) {
     selectedGroupName.value = result.group.groupName
     selectedDate.value = result.date
     stats.value = result.myStats
-    previewRatio.value = result.previewRatio
     items.value = result.items
     cursor.value = result.nextCursor
     groups.value = mergeGroups([], [])
@@ -333,8 +328,6 @@ watch(() => route.query.groupId, (value, previous) => {
       <div class="board-tabs" role="tablist" aria-label="排行榜类型">
         <button v-for="board in boards" :key="board.id" class="board-tab" :class="{ active: activeBoard === board.id }" type="button" role="tab" :aria-selected="activeBoard === board.id" @click="selectBoard(board.id)">{{ board.label }}</button>
       </div>
-      <RankPreview v-if="selectedGroupId === '0' && activeBoard !== 'LOSS' && previewRatio !== null"
-        :entry-group-id="entryGroupId" :initial="activeBoard" />
       <div ref="boardScroll" class="board-scroll" role="tabpanel" tabindex="0" @scroll.passive="maybeLoadMore">
         <PullRefresh v-model="refreshing" @refresh="() => loadFirstPage()">
           <ol class="rank-list">
