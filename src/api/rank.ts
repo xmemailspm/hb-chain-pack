@@ -20,6 +20,8 @@ export type RankStats = {
   groupCommissionAmount: string
 }
 export type RankData = {
+  /** 独立预览比例；旧接口、单群、关闭及亏损榜均为空。 */
+  previewRatio: number | null
   group: RankGroup
   groups: RankGroup[]
   nextGroupCursor: string | null
@@ -89,6 +91,8 @@ export async function fetchRank(payload: RankRequest, signal?: AbortSignal): Pro
   const stats = (data.myStats || {}) as Record<string, unknown>
   const type = data.type
   return {
+    previewRatio: group.groupId === '0' && typeof data.previewRatio === 'string' &&
+      /^(0([.][0-9]{1,6})?|1([.]0{1,6})?)$/.test(data.previewRatio) ? Number(data.previewRatio) : null,
     group,
     groups: Array.isArray(data.groups) ? data.groups.map(groupValue).filter((item): item is RankGroup => item !== null) : [],
     nextGroupCursor: textValue(data.nextGroupCursor) || null,
