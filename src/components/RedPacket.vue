@@ -43,14 +43,16 @@ const waitingForDraw = computed(() => !isDrawn.value && status.value !== 'EXPIRE
 ))
 const canUnlock = computed(() => status.value === 'CAN_UNLOCK')
 const canClaim = computed(() => status.value === 'CAN_CLAIM' && !waitingForDraw.value)
-const canViewClaimDetails = computed(() => canClaim.value && detail.value?.isSender === true)
+// 本人金额由服务端决定；可查看自己的金额不代表已开奖，其他人的明细仍由详情接口控制。
+const ownAmountVisible = computed(() => hasClaimed.value && status.value !== 'EXPIRED' && detail.value?.myAmount != null)
+const canViewClaimDetails = computed(() => ownAmountVisible.value || (canClaim.value && detail.value?.isSender === true))
 const showOpenPacket = computed(() => isSpinning.value || canClaim.value || waitingForDraw.value || isDrawn.value)
 const drawStatus = computed(() => {
   if (isDrawn.value) return '已开奖，请点击查看红包结果'
-  return waitingForDraw.value ? '待揭晓' : ''
+  return waitingForDraw.value && !ownAmountVisible.value ? '待揭晓' : ''
 })
 const packetActionLabel = computed(() => {
-  if (isDrawn.value) return '查看领取详情'
+  if (isDrawn.value || ownAmountVisible.value) return '查看领取详情'
   return waitingForDraw.value ? '待揭晓' : '打开红包'
 })
 const statusLabel = computed(() => ({
@@ -368,7 +370,8 @@ function openDetails() {
 
 function handlePacketClick() {
   if (isSpinning.value || isClaiming.value || initialLoading.value) return
-  if (isDrawn.value) startSpin()
+  if (ownAmountVisible.value && !isDrawn.value) openDetails()
+  else if (isDrawn.value) startSpin()
   else openPacket()
 }
 
@@ -417,7 +420,9 @@ function settleClaim() {
   isClaiming.value = false
   isSpinning.value = false
   if (claimedHere.value) {
-    refreshPacketStatus()
+    // 领取与动画均完成后只跳转一次；隐藏金额时继续轮询并等待开奖。
+    if (ownAmountVisible.value) openDetails()
+    else refreshPacketStatus()
   } else {
     if (claimError.value === '红包已领取完' || claimError.value === '红包已领完') allClaimsTaken.value = true
     void loadDetail({ showFeedback: false })
@@ -428,8 +433,9 @@ async function submitClaim(packId: string, initData: string, controller: AbortCo
   let timedOut = false
   claimTimeout = window.setTimeout(() => { timedOut = true; controller.abort() }, 12000)
   try {
-    await claimPacket(packId, initData, controller.signal)
-    if (claimController !== controller) return
+    const result = await claimPacket(packId, initData, controller.signal)
+    if (claimController !== controller || getPacketId(route) !== packId || detail.value?.packId !== packId) return
+    detail.value.myAmount = result.data.amount
     claimedPackId.value = packId
     settleClaim()
   } catch (error) {
@@ -480,7 +486,7 @@ function dismissPasswordKeyboard(event: MouseEvent) {
             v-else
             key="claim"
             :spinning="isSpinning"
-            :disabled="initialLoading || (!canClaim && !isDrawn)"
+            :disabled="initialLoading || (!canClaim && !isDrawn && !ownAmountVisible)"
             :action-label="packetActionLabel"
             :status-text="drawStatus || (!isClaiming && !initialLoading ? claimError || '' : '')"
             :drawn="isDrawn"

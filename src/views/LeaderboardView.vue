@@ -91,11 +91,6 @@ function rankValue(item: RankItem) {
   return `${value.startsWith('-') ? '' : '+'}${value} U`
 }
 
-function rankTime(value: string | null) {
-  const match = /(?:T|\s)(\d{2}:\d{2})/.exec(value || '')
-  return match?.[1] || ''
-}
-
 function mergeGroups(current: RankGroup[], incoming: RankGroup[]) {
   const result = new Map(current.map(group => [group.groupId, group]))
   result.set('0', {groupId:'0',groupName:'所有群'})
@@ -334,7 +329,7 @@ watch(() => route.query.groupId, (value, previous) => {
             <li v-for="member in items" :key="`${member.rank}-${member.nickname}`" class="rank-row">
               <span class="rank-number">{{ member.rank }}</span>
               <img :src="member.avatarUrl || defaultAvatar" alt="" class="rank-avatar" @error="($event.target as HTMLImageElement).src = defaultAvatar" />
-              <div class="rank-person"><span>{{ member.nickname }}</span><time v-if="rankTime(member.lastActivityTime)">{{ rankTime(member.lastActivityTime) }}</time></div>
+              <div class="rank-person"><span>{{ member.nickname }}</span></div>
               <strong class="rank-value">{{ rankValue(member) }}</strong>
             </li>
           </ol>
@@ -433,7 +428,6 @@ watch(() => route.query.groupId, (value, previous) => {
 .rank-avatar { flex: none; width: 39px; height: 39px; border-radius: 4px; object-fit: cover; }
 .rank-person { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 3px; margin-left: 10px; }
 .rank-person span { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.rank-person time { color: #b5b5b5; font-size: 14px; }
 .rank-value { flex: none; padding-left: 4px; font-size: 15px; font-weight: 600; white-space: nowrap; }
 
 .stats-note { flex: none; min-height: 86px; padding: 8px 4px 10px; color: #71362f; }
@@ -444,7 +438,6 @@ watch(() => route.query.groupId, (value, previous) => {
 @media (min-width: 481px) { .leaderboard-page { box-shadow: 0 0 50px #182c261a; } }
 
 .filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.rank-person time { min-height: 17px; }
 .board-message { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; color: #999; font-size: 13px; }
 .board-retry { display: block; margin: 12px auto; padding: 8px 12px; border: 0; background: transparent; color: #f15b4b; cursor: pointer; }
 .group-more { display: block; width: 100%; height: 48px; border: 0; border-top: 1px solid #eee; background: #fff; color: #f15b4b; font-size: 14px; }
