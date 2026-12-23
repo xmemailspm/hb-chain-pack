@@ -64,8 +64,8 @@ export async function fetchRank(payload: RankRequest, signal?: AbortSignal): Pro
     response = await apiFetch(`${apiBaseUrl}/app/hbjl/rank`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      // 测试站显式声明可显示模拟榜；单群、亏损、群选择器和生产请求不变。
-      body: JSON.stringify(import.meta.env.MODE === 'development' && payload.groupId === '0' &&
+      // 全群盈利榜和领取次数榜使用模拟榜请求类型。
+      body: JSON.stringify(payload.groupId === '0' &&
         !payload.groupCursor && (payload.type === 'PROFIT' || payload.type === 'CLAIM_COUNT')
         ? { ...payload, type: 'SIM_' + payload.type } : payload),
       signal
