@@ -4,10 +4,10 @@ const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/
 
 type ApiReply<T> = { code?: number | string; msg?: string; data?: T | null }
 export type NotifySettings = { claim: number; autoClaim: number; rebate: number; groupFee: number; refund: number }
-/** 与服务端固定档位一致，单位为毫秒，空值表示跟随系统。 */
-export type ClaimDelay = 0 | 15000 | 30000 | null
+/** 自定义延迟为 0～30 秒的整秒值，接口单位为毫秒，空值表示跟随系统。 */
+export type ClaimDelay = number | null
 function isDelay(value: unknown): value is ClaimDelay {
-  return value === null || value === 0 || value === 15000 || value === 30000
+  return value === null || (typeof value === 'number' && value >= 0 && value <= 30000 && value % 1000 === 0)
 }
 export type GroupSettings = {
   groupId: string

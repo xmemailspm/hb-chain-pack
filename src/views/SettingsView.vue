@@ -19,6 +19,11 @@ const profit = ref('0')
 const loss = ref('0')
 const useSystem = ref(true)
 const preset = ref<Exclude<ClaimDelay, null>>(0)
+// 滑块以秒展示，快捷档和保存接口共用同一毫秒值，拖动时不发请求。
+const delaySeconds = computed({
+  get: () => preset.value / 1000,
+  set: (seconds: number) => { preset.value = seconds * 1000 }
+})
 const options = [{ ms: 0, label: '秒包' }, { ms: 15000, label: '15 秒' }, { ms: 30000, label: '30 秒' }] as const
 const autoChoice = ref<'enabled' | 'disabled'>('disabled')
 let controller: AbortController | undefined
@@ -197,6 +202,12 @@ onBeforeUnmount(() => controller?.abort())
               <div class="presets" role="group" aria-label="延迟档位">
                 <button v-for="item in options" :key="item.ms" type="button" :disabled="saving" :aria-pressed="preset === item.ms" @click="preset = item.ms">{{ item.label }}</button>
               </div>
+              <label class="delay-slider">
+                <span>0 秒</span>
+                <input v-model.number="delaySeconds" type="range" min="0" max="30" step="1"
+                  :disabled="saving" aria-label="抢包延迟秒数" :aria-valuetext="delaySeconds + ' 秒'" />
+                <span>30 秒</span>
+              </label>
               <small>{{ preset ? '延迟 ' + preset / 1000 + ' 秒参与' : '立即参与' }}，不受手动保护期影响。</small>
               <div class="fields">
                 <label>最低金额 <span>U</span><input v-model.trim="minAmount" :disabled="!supportsRange || saving" type="text" inputmode="decimal" placeholder="不限" /></label>
@@ -239,6 +250,8 @@ onBeforeUnmount(() => controller?.abort())
 .timing-mode { padding: 4px; background: #faf1eb; border-radius: 13px; }
 .timing button { flex: 1; min-height: 40px; color: #795a50; font-size: 14px; border-radius: 10px; background: transparent; border: 1px solid transparent; }
 .timing button[aria-pressed="true"] { color: #fff; background: #ed5945; font-weight: 600; }
+.delay-slider { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 12px; }
+.delay-slider input { width: 100%; margin: 0; height: 36px; accent-color: #ed5945; cursor: pointer; }
 .presets button { border-color: #f2ded4; }
 .presets button[aria-pressed="true"] { background: #fff2eb; border-color: #f26553; color: #c93624; }
 </style>
