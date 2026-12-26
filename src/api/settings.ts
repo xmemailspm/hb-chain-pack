@@ -1,4 +1,4 @@
-import { apiFetch } from './transport'
+import { ApiResponseError, apiFetch } from './transport'
 
 const apiBaseUrl = String(import.meta.env.VITE_GLOBAL_API_URL || '').replace(/\/+$/, '')
 
@@ -19,6 +19,7 @@ export type GroupSettings = {
   claimVisibility?: ClaimVisibility
   groupId: string
   groupName: string
+  canExport: boolean
   canSync: boolean
   sync?: number
   /** 旧服务无时间规则时不提交延迟；null 跟随系统，0 为即抢。 */
@@ -101,6 +102,7 @@ export async function fetchSettings(context: SettingsContext, signal?: AbortSign
     group: {
       groupId,
       groupName: text(group.groupName, groupId),
+      canExport: group.canExport === true,
       canSync: group.canSync === true,
       ...(isVisibility(group.claimVisibility) ? { claimVisibility: group.claimVisibility } : {}),
       ...(group.sync === undefined ? {} : { sync: flag(group.sync) }),
@@ -148,4 +150,37 @@ export async function updateVisibility(context: SettingsContext, claimVisibility
   const result = await request<Record<string, unknown>>('/app/hbjl/settings/group', { ...common(context), claimVisibility })
   if (result.claimVisibility !== claimVisibility) throw new SettingsApiError('设置未确认，请刷新后重试', 400)
   return claimVisibility
+}
+
+export async function exportGroupRecords(
+  payload: { groupId: string; initData: string; startDate: string; endDate: string },
+  signal: AbortSignal
+): Promise<{ file: Blob; extension: 'xls' | 'xlsx' }> {
+  let response: Response
+  try {
+    response = await apiFetch(`${apiBaseUrl}/app/hbjl/group/export`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal
+    })
+  } catch (cause) {
+    if (signal.aborted) throw cause
+    if (cause instanceof ApiResponseError && cause.status === 403) throw new SettingsApiError('当前没有导出权限', 403)
+    throw new SettingsApiError('导出请求失败，请稍后重试', 0)
+  }
+  if (response.status === 403) throw new SettingsApiError('当前没有导出权限', 403)
+  if (!response.ok) throw new SettingsApiError(`导出失败（${response.status}），请稍后重试`, response.status)
+
+  const blob = await response.blob()
+  if (blob.size >= 4) {
+    const signature = new DataView(await blob.slice(0, 4).arrayBuffer()).getUint32(0)
+    if (signature === 0x504b0304) {
+      return { file: blob.slice(0, blob.size, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), extension: 'xlsx' }
+    }
+    if (signature === 0xd0cf11e0) {
+      return { file: blob.slice(0, blob.size, 'application/vnd.ms-excel'), extension: 'xls' }
+    }
+  }
+  throw new SettingsApiError('导出接口未返回 Excel 文件，请稍后重试', response.status)
 }

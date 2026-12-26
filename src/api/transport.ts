@@ -6,6 +6,12 @@ const utf8 = new TextEncoder()
 const base64 = (data: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(data)))
 const bytes = (value: string) => Uint8Array.from(atob(value), c => c.charCodeAt(0))
 
+export class ApiResponseError extends Error {
+  constructor(readonly status: number) {
+    super('响应验证失败')
+  }
+}
+
 /** 同一请求的双向数据均绑定路径、时间和编号；返回原状态码以复用业务错误处理。 */
 export async function apiFetch(url: string, options: RequestInit): Promise<Response> {
   if (import.meta.env.VITE_API_ENCRYPT === 'false') return fetch(url, options)
@@ -26,14 +32,19 @@ export async function apiFetch(url: string, options: RequestInit): Promise<Respo
   const data = base64(await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8.encode(aad) },
     aes, utf8.encode(options.body)))
   const response = await fetch(url, { ...options, redirect: 'error', body: JSON.stringify({ ts, id, wrapped, data }) })
-  const reply = await response.json()
-  if (typeof reply?.iv !== 'string' || !/^[0-9a-f]{24}$/.test(reply.iv) || reply.iv === id || typeof reply.data !== 'string') {
-    throw new Error('响应验证失败')
+  try {
+    const reply = await response.json()
+    if (typeof reply?.iv !== 'string' || !/^[0-9a-f]{24}$/.test(reply.iv) || reply.iv === id || typeof reply.data !== 'string') {
+      throw new ApiResponseError(response.status)
+    }
+    const plain = await subtle.decrypt({
+      name: 'AES-GCM',
+      iv: Uint8Array.from(reply.iv.match(/../g) as string[], hex => parseInt(hex, 16)),
+      additionalData: utf8.encode(aad + '\n' + response.status)
+    }, aes, bytes(reply.data))
+    return new Response(plain, { status: response.status, headers: { 'Content-Type': 'application/json' } })
+  } catch (cause) {
+    if (options.signal?.aborted || response.ok) throw cause
+    throw new ApiResponseError(response.status)
   }
-  const plain = await subtle.decrypt({
-    name: 'AES-GCM',
-    iv: Uint8Array.from(reply.iv.match(/../g) as string[], hex => parseInt(hex, 16)),
-    additionalData: utf8.encode(aad + '\n' + response.status)
-  }, aes, bytes(reply.data))
-  return new Response(plain, { status: response.status, headers: { 'Content-Type': 'application/json' } })
 }

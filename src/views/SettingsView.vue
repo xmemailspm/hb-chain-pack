@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onActivated, onBeforeUnmount, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
+import { Icon, Popup, showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
 import 'vant/es/dialog/style'
+import 'vant/es/icon/style'
+import 'vant/es/popup/style'
 import 'vant/es/toast/style'
-import { updateVisibility, type ClaimVisibility, fetchSettings, stopAllAuto, updateAuto, updateGroupSync, updateNotify, type ClaimDelay, type NotifySettings, type SettingsContext, type SettingsData } from '@/api/settings'
+import { exportGroupRecords, SettingsApiError, updateVisibility, type ClaimVisibility, fetchSettings, stopAllAuto, updateAuto, updateGroupSync, updateNotify, type ClaimDelay, type NotifySettings, type SettingsContext, type SettingsData } from '@/api/settings'
 import { getSettingsStart } from '@/utils/packetId'
 import { getTelegramInitData, waitTelegramInitData } from '@/utils/telegramInitData'
 
@@ -26,13 +28,56 @@ const delaySeconds = computed({
 })
 const options = [{ ms: 0, label: '秒包' }, { ms: 15000, label: '15 秒' }, { ms: 30000, label: '30 秒' }] as const
 const autoChoice = ref<'enabled' | 'disabled'>('disabled')
+const showExport = ref(false)
+const exporting = ref(false)
+const savingExportFile = ref(false)
+const preparedExport = shallowRef<{ file: File; url: string }>()
+const exportSaveMessage = ref('')
+const downloadRequested = ref(false)
+type ExportFileHandle = {
+  createWritable: () => Promise<{
+    write: (file: Blob) => Promise<void>
+    close: () => Promise<void>
+    abort: () => Promise<void>
+  }>
+}
+const browser = window as Window & { showSaveFilePicker?: (options: { suggestedName: string }) => Promise<ExportFileHandle> }
+const isIOS = window.Telegram?.WebApp?.platform === 'ios' || /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+const isMobile = isIOS || /android/i.test(window.Telegram?.WebApp?.platform || '') || /Android/.test(navigator.userAgent)
+const canChooseSaveLocation = !isMobile && typeof browser.showSaveFilePicker === 'function'
+const canShareExport = computed(() => Boolean(isMobile && preparedExport.value && typeof navigator.share === 'function' &&
+  navigator.canShare?.({ files: [preparedExport.value.file] })))
+const exportSaveHelp = computed(() => {
+  if (!isIOS) return '通常保存在「下载」文件夹，也可在下载记录中按文件名查找。'
+  return canShareExport.value ? '在系统分享菜单中选择「存储到文件」。' : '打开 Excel 后，如显示预览，点分享并选择「存储到文件」。'
+})
+const exportDenied = ref(false)
+const exportToday = ref('')
+const startDate = ref('')
+const endDate = ref('')
+const beijingDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
+let active = false
 let controller: AbortController | undefined
+let exportController: AbortController | undefined
 
 const groupId = computed(() => typeof route.query.groupId === 'string' ? route.query.groupId : getSettingsStart(route)?.groupId || '')
 const robotId = computed(() => typeof route.query.robotId === 'string' ? route.query.robotId : getSettingsStart(route)?.robotId || '')
 const hasContext = computed(() => Boolean(groupId.value && robotId.value))
 const context = computed<SettingsContext>(() => ({ groupId: groupId.value, robotId: robotId.value, initData: getTelegramInitData() }))
 const group = computed(() => settings.value?.group)
+const canExport = computed(() => !loading.value && !error.value && !exportDenied.value &&
+  group.value?.groupId === groupId.value && group.value?.canExport === true)
+const exportDateError = computed(() => {
+  if (!startDate.value || !endDate.value) return '请选择开始和结束日期'
+  const start = calendarDate(startDate.value)
+  const end = calendarDate(endDate.value)
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return '请选择有效日期'
+  if (startDate.value > exportToday.value || endDate.value > exportToday.value) return '不能选择未来日期'
+  if (start > end) return '开始日期不能晚于结束日期'
+  if ((end - start) / 86400000 >= 31) return '最多可导出 31 天，含开始和结束日期'
+  return ''
+})
 const rules = computed(() => group.value?.timing)
 const systemRule = computed(() => {
   const r = rules.value
@@ -79,6 +124,102 @@ function message(cause: unknown, fallback: string) {
   showFailToast({ message: text, duration: 2500, className: 'unlock-toast--error' })
   return text
 }
+
+function calendarDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN
+  const timestamp = Date.parse(`${value}T00:00:00Z`)
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value ? timestamp : NaN
+}
+
+function openExport() {
+  if (!canExport.value || exporting.value) return
+  exportToday.value = beijingDate.format(new Date())
+  startDate.value = exportToday.value
+  endDate.value = exportToday.value
+  showExport.value = true
+}
+
+function cancelExport() {
+  exportController?.abort()
+  exportController = undefined
+  exporting.value = false
+  showExport.value = false
+  if (preparedExport.value) {
+    const { url } = preparedExport.value
+    if (downloadRequested.value) window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+    else URL.revokeObjectURL(url)
+  }
+  preparedExport.value = undefined
+  downloadRequested.value = false
+  savingExportFile.value = false
+  exportSaveMessage.value = ''
+}
+
+async function prepareExport() {
+  exportToday.value = beijingDate.format(new Date())
+  if (!canExport.value || !showExport.value || exporting.value || preparedExport.value || exportDateError.value) return
+  const payload = { groupId: groupId.value, startDate: startDate.value, endDate: endDate.value }
+  const current = new AbortController()
+  exportController = current
+  exporting.value = true
+  try {
+    const initData = await waitTelegramInitData()
+    if (current.signal.aborted || !canExport.value) return
+    const { file, extension } = await exportGroupRecords({ ...payload, initData }, current.signal)
+    if (current.signal.aborted) return
+    const name = `群红包明细_${payload.groupId}_${payload.startDate}_${payload.endDate}.${extension}`
+    const workbook = new File([file], name, { type: file.type })
+    preparedExport.value = { file: workbook, url: URL.createObjectURL(workbook) }
+  } catch (cause) {
+    if (current.signal.aborted) return
+    if (cause instanceof SettingsApiError && cause.status === 403) {
+      exportDenied.value = true
+      showExport.value = false
+      void load()
+    }
+    message(cause, '导出失败，请稍后重试')
+  } finally {
+    if (exportController === current) {
+      exportController = undefined
+      exporting.value = false
+    }
+  }
+}
+
+function markExportDownload() {
+  downloadRequested.value = true
+  exportSaveMessage.value = isIOS ? '如果打开了预览，请点分享，再选「存储到文件」。' : '已请求下载，可在下载记录中按文件名查找。'
+}
+
+async function saveExportFile() {
+  const prepared = preparedExport.value
+  if (!prepared || savingExportFile.value) return
+  savingExportFile.value = true
+  exportSaveMessage.value = ''
+  try {
+    if (canShareExport.value) {
+      await navigator.share({ files: [prepared.file] })
+    } else if (canChooseSaveLocation && browser.showSaveFilePicker) {
+      const handle = await browser.showSaveFilePicker({ suggestedName: prepared.file.name })
+      const writer = await handle.createWritable()
+      try {
+        await writer.write(prepared.file)
+        await writer.close()
+      } catch (cause) {
+        await writer.abort().catch(() => undefined)
+        throw cause
+      }
+      if (preparedExport.value === prepared) exportSaveMessage.value = '已保存到你选择的位置。'
+    }
+  } catch (cause) {
+    if (preparedExport.value === prepared && !(cause instanceof DOMException && cause.name === 'AbortError')) {
+      exportSaveMessage.value = isIOS ? '无法打开系统分享，可以点「打开 Excel」后从预览保存。' : '无法打开系统保存，请使用「下载 Excel」。'
+    }
+  } finally {
+    if (preparedExport.value === prepared) savingExportFile.value = false
+  }
+}
+
 async function load() {
   controller?.abort()
   const current = new AbortController()
@@ -89,7 +230,9 @@ async function load() {
     const initData = await waitTelegramInitData()
     if (current.signal.aborted) return
     if (!hasContext.value) throw new Error('缺少群 ID 或机器人 ID，请从群内设置入口打开')
-    settings.value = await fetchSettings({ ...context.value, initData }, current.signal)
+    const result = await fetchSettings({ ...context.value, initData }, current.signal)
+    if (current.signal.aborted) return
+    settings.value = result
     syncForm()
   } catch (cause) {
     if (!current.signal.aborted) error.value = message(cause, '设置加载失败，请重试')
@@ -182,8 +325,24 @@ async function stopAll() {
     await load()
   } catch (cause) { message(cause, '一键停止失败') } finally { saving.value = false }
 }
-onActivated(() => { void load() })
-onBeforeUnmount(() => controller?.abort())
+watch([groupId, robotId], () => {
+  if (!active || route.name !== 'settings') return
+  cancelExport()
+  exportDenied.value = false
+  void load()
+})
+onActivated(() => {
+  active = true
+  exportDenied.value = false
+  void load()
+})
+function deactivate() {
+  active = false
+  controller?.abort()
+  cancelExport()
+}
+onDeactivated(deactivate)
+onBeforeUnmount(deactivate)
 </script>
 
 <template>
@@ -246,9 +405,79 @@ onBeforeUnmount(() => controller?.abort())
           </div>
           <div class="fields"><label>止盈 <span>U</span><input v-model.trim="profit" type="text" inputmode="decimal" /></label><label>止损 <span>U</span><input v-model.trim="loss" type="text" inputmode="decimal" /></label></div><button class="primary-button" type="button" :disabled="saving || !canSaveAuto" @click="saveAuto">开启并保存当前策略</button></div><p v-else class="muted condition">当前不满足开启自动抢包的条件，可停止已有策略。</p>
       </div></section>
-      <section class="section"><div class="section-heading"><span>04</span><h2>当前群信息</h2></div><div class="card info-list"><div><span>群业务 ID</span><code>{{ group?.groupId }}</code></div><div><span>止盈止损版本</span><code>{{ group?.version }}</code></div><div><span>当前身份</span><strong>{{ isOwner ? '登记群主' : '普通成员' }}</strong></div></div></section>
+      <section class="section">
+        <div class="section-heading"><span>04</span><h2>当前群信息</h2></div>
+        <div class="card info-list">
+          <div><span>群业务 ID</span><code>{{ group?.groupId }}</code></div>
+          <div><span>止盈止损版本</span><code>{{ group?.version }}</code></div>
+          <div><span>当前身份</span><strong>{{ isOwner ? '登记群主' : '普通成员' }}</strong></div>
+          <div v-if="canExport">
+            <span>群红包明细</span>
+            <button class="export-trigger secondary-button" type="button" :disabled="exporting" @click="openExport"><Icon name="down" aria-hidden="true" />导出 Excel</button>
+          </div>
+        </div>
+      </section>
       <p class="footer-hint">设置成功后页面会重新查询，以服务端返回状态为准。</p>
     </div>
+    <Popup
+      v-if="canExport"
+      class="export-popup"
+      :show="showExport"
+      position="bottom"
+      round
+      teleport="body"
+      :close-on-click-overlay="!exporting && !savingExportFile"
+      @update:show="visible => { if (!visible) cancelExport() }"
+    >
+      <section class="export-panel" aria-labelledby="export-heading" :aria-busy="exporting || savingExportFile">
+        <div class="export-heading">
+          <span class="export-heading-icon"><Icon name="description" aria-hidden="true" /></span>
+          <h2 id="export-heading">导出群红包明细</h2>
+          <button class="export-close" type="button" aria-label="关闭导出" :disabled="exporting || savingExportFile" @click="cancelExport"><Icon name="cross" aria-hidden="true" /></button>
+        </div>
+        <form v-if="!preparedExport" class="export-form" novalidate @submit.prevent="prepareExport">
+          <p class="export-help">按北京时间选择起止日期，最多导出 31 天。</p>
+          <div class="export-dates">
+            <label class="export-date">
+              <span>开始日期</span>
+              <span class="export-date-field">
+                <Icon name="calendar-o" aria-hidden="true" />
+                <span aria-hidden="true">{{ startDate || '请选择' }}</span>
+                <input v-model="startDate" type="date" aria-label="开始日期" :max="exportToday" :disabled="exporting" required />
+              </span>
+            </label>
+            <label class="export-date">
+              <span>结束日期</span>
+              <span class="export-date-field">
+                <Icon name="calendar-o" aria-hidden="true" />
+                <span aria-hidden="true">{{ endDate || '请选择' }}</span>
+                <input v-model="endDate" type="date" aria-label="结束日期" :max="exportToday" :disabled="exporting" required />
+              </span>
+            </label>
+          </div>
+          <p v-if="exportDateError" class="export-error" role="alert">{{ exportDateError }}</p>
+          <button class="primary-button export-action" type="submit" :disabled="exporting || Boolean(exportDateError)">{{ exporting ? '正在生成…' : '生成 Excel' }}</button>
+        </form>
+        <div v-else class="export-result">
+          <div class="export-file"><Icon name="description" aria-hidden="true" /><span>{{ preparedExport.file.name }}</span></div>
+          <p class="export-help">{{ exportSaveHelp }}</p>
+          <div class="export-actions">
+            <button v-if="canShareExport || canChooseSaveLocation" class="primary-button export-action" type="button" :disabled="savingExportFile" @click="saveExportFile">
+              <Icon :name="canShareExport ? 'share-o' : 'down'" aria-hidden="true" />{{ isIOS ? '保存到文件' : canShareExport ? '分享文件' : '选择保存位置' }}
+            </button>
+            <a
+              class="export-action"
+              :class="canShareExport || canChooseSaveLocation ? 'secondary-button' : 'primary-button'"
+              :href="savingExportFile ? undefined : preparedExport.url"
+              :download="preparedExport.file.name"
+              :aria-disabled="savingExportFile"
+              @click="markExportDownload"
+            ><Icon name="down" aria-hidden="true" />{{ isIOS ? '打开 Excel' : '下载 Excel' }}</a>
+          </div>
+          <p v-if="exportSaveMessage" class="export-help" role="status">{{ exportSaveMessage }}</p>
+        </div>
+      </section>
+    </Popup>
   </main>
 </template>
 
@@ -280,4 +509,28 @@ onBeforeUnmount(() => controller?.abort())
 .delay-slider input { width: 100%; margin: 0; height: 36px; accent-color: #ed5945; cursor: pointer; }
 .presets button { border-color: #f2ded4; }
 .presets button[aria-pressed="true"] { background: #fff2eb; border-color: #f26553; color: #c93624; }
+.export-trigger { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 9px; font-size: 12px; cursor: pointer; }
+.export-popup { right: 0; width: min(100%, 480px); margin-inline: auto; }
+.export-panel { padding: 20px 16px calc(18px + env(safe-area-inset-bottom, 0px)); }
+.export-heading { display: flex; align-items: center; gap: 10px; }
+.export-heading h2 { flex: 1; margin: 0; color: #5a3931; font-size: 17px; }
+.export-heading-icon, .export-close { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px; font-size: 18px; }
+.export-heading-icon { color: #c74433; background: #fff0e9; }
+.export-close { color: #78645e; background: #faf4f1; cursor: pointer; }
+.export-help, .export-error { margin: 10px 0 0; font-size: 12px; line-height: 1.5; }
+.export-help { color: #78645e; }
+.export-error { color: #c93624; }
+.export-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0 12px; }
+.export-date { display: grid; min-width: 0; gap: 6px; color: #78645e; font-size: 12px; }
+.export-date-field { position: relative; display: flex; min-width: 0; min-height: 46px; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid #f2dfd6; border-radius: 10px; color: #53382f; background: #fffaf7; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.export-date-field .van-icon { flex: none; color: #c74433; font-size: 16px; }
+.export-date-field:focus-within { border-color: #ef7664; }
+.export-date-field input { position: absolute; inset: 0; width: 100%; min-width: 0; height: 100%; margin: 0; padding: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+.export-date-field input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; }
+.export-file { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 12px; border-radius: 10px; color: #53382f; background: #fff7f2; font-size: 13px; overflow-wrap: anywhere; }
+.export-file .van-icon { flex: none; color: #c74433; font-size: 18px; }
+.export-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 14px; }
+.export-action { display: inline-flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; border-radius: 10px; font-size: 13px; text-align: center; text-decoration: none; }
+.export-form > .export-action { margin-top: 6px; }
+.export-trigger:disabled, .export-close:disabled, .export-action[aria-disabled="true"] { cursor: default; opacity: .45; }
 </style>
